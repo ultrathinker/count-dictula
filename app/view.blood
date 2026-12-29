@@ -5,6 +5,10 @@ pub const SETTINGS_W: f32 = 660.0
 pub const SETTINGS_H: f32 = HEADER + 11.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE * 2.0
 pub const OVERLAY_W: f32 = 600.0
 pub const OVERLAY_H: f32 = 152.0
+/// Without the words the overlay is a small pill, wider when it has something to say.
+pub const SMALL_W: f32 = 196.0
+pub const SMALL_H: f32 = 40.0
+pub const NOTICE_W: f32 = 430.0
 
 const EDGE: f32 = 16.0
 const HEADER: f32 = CREST + 14.0
@@ -20,6 +24,7 @@ fn section_height(rows: u64) -> f32 { HEAD + rows.to_f32() * ROW + PAD * 2.0 }
 
 const HOLD_LABELS: [str; 5] = ["Off", "Right Ctrl", "Right Alt", "Caps Lock", "Menu key"]
 const MOUSE_LABELS: [str; 4] = ["Off", "Back button", "Forward button", "Middle button"]
+const OVERLAY_LABELS: [str; 3] = ["The words", "My voice", "Nothing"]
 const LANGUAGE_LABELS: [str; 3] = ["English", "Russian", "Ukrainian"]
 
 fn surface() -> ui.Color { rgb(0x231019) }
@@ -77,6 +82,7 @@ fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
 
 fn hold_index(k: dictula.core.HoldKey) -> u64 { match k { .Off => 0, .RightCtrl => 1, .RightAlt => 2, .CapsLock => 3, .Menu => 4 } }
 fn mouse_index(b: dictula.core.MouseButton) -> u64 { match b { .Off => 0, .Back => 1, .Forward => 2, .Middle => 3 } }
+fn overlay_index(o: dictula.core.Overlay) -> u64 { match o { .Words => 0, .Voice => 1, .Off => 2 } }
 fn language_index(l: dictula.core.Language) -> u64 { match l { .English => 0, .Russian => 1, .Ukrainian => 2 } }
 
 pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
@@ -138,7 +144,9 @@ fn page(s: State, mut v: ui.View<Msg>) {
         section(mut v, "fangs", "WRITING", SECTIONS[2]) { mut v =>
             toggle(mut v, "paste", "Type into the window I am in", st.paste, .Paste)
             toggle(mut v, "keep", "Leave the text on the clipboard", st.keep, .Keep)
-            toggle(mut v, "live", "Show the words while I talk", st.live, .Live)
+            line(mut v, "overlay", "While I talk, show", "") { mut v =>
+                ui.kit.segments(mut v, "overlay", OVERLAY_LABELS, overlay_index(st.overlay), 300.0, .Dark) { i => .Overlay(i) }
+            }
             line(mut v, "words", "My words", "") { mut v =>
                 v.field("words", "Names and terms, separated by commas", st.words, ui.FieldSpec { w: .Fixed { pt: 360.0 }, h: .Fixed { pt: 30.0 } }) { move text => .Words(text) }
             }
@@ -168,13 +176,17 @@ const TEXT_X: f32 = 26.0
 const TEXT_W: f32 = OVERLAY_W - TEXT_X - 68.0
 
 pub fn draw_overlay(s: State, mut v: ui.View<Msg>) {
+    if s.settings.overlay != .Words { draw_small(s, mut v); return }
     let card = v.style(ui.Style { radius: 27.0, bg: .Some(overlay_card().with_alpha(0.95)), clip_children: true })
     v.stack("card", ui.Box { h: .Fill, style: card }) { mut v =>
         voice(mut v, s.voice, OVERLAY_W, OVERLAY_H)
-        artery(mut v, s.flow, OVERLAY_W, OVERLAY_H)
+        artery(mut v, s.flow, OVERLAY_W, OVERLAY_H, 23.0, 3)
         spoken(s, mut v)
         header(s, mut v)
-        if s.phase == .Listening { send_button(mut v) }
+        if s.phase == .Listening {
+            // Writes the text and sends it.
+            round_button(mut v, "send", "Send", OVERLAY_W - 52.0, OVERLAY_H - 52.0, 38.0, .Send) { mut c, ink => paper_plane(mut c, 18.2, 19.4, 0.86, ink) }
+        }
     }
 }
 
@@ -223,17 +235,36 @@ fn word_at(mut v: ui.View<Msg>, key: str, word: str, x: f32, y: f32, look: ui.St
     }
 }
 
-/// A paper plane in the corner: writes the text and sends it. Faint until the mouse is on it.
-fn send_button(mut v: ui.View<Msg>) {
-    let size: f32 = 38.0
-    v.col("send", ui.Box { h: .Fixed { pt: OVERLAY_H }, pad: ui.Insets { left: OVERLAY_W - size - 14.0, top: OVERLAY_H - size - 14.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+/// Only the voice: a cross, moving bars and a paper plane.
+fn draw_small(s: State, mut v: ui.View<Msg>) {
+    let size = s.overlay_size()
+    let card = v.style(ui.Style { corners: .Capsule, bg: .Some(overlay_card().with_alpha(0.95)), clip_children: true })
+    v.stack("card", ui.Box { h: .Fill, style: card }) { mut v =>
+        artery(mut v, s.flow, size.w, size.h, size.h * 0.5 - 4.0, 1)
+        if s.notice_until_ms > 0 {
+            v.row("notice", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.text("text", s.notice, v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(13.5, ui.FACE_REGULAR) }))
+            }
+        } else {
+            small_voice(mut v, s.voice, s.phase == .Writing, s.flow, 42.0, size.w - 84.0, size.h)
+            if s.phase == .Listening {
+                round_button(mut v, "cancel", "Cancel", 9.0, 8.0, 24.0, .Cancel) { mut c, ink => cross(mut c, 12.0, 12.0, 3.4, ink) }
+                round_button(mut v, "send", "Send", size.w - 34.0, 7.0, 26.0, .Send) { mut c, ink => paper_plane(mut c, 12.6, 13.2, 0.6, ink) }
+            }
+        }
+    }
+}
+
+/// A round button at `x`, `y`, faint until the mouse is on it.
+fn round_button(mut v: ui.View<Msg>, key: str, label: str, x: f32, y: f32, size: f32, move msg: Msg, picture: |mut ui.canvas.Ctx, ui.Color| -> ()) {
+    v.col(key, ui.Box { w: .Hug, h: .Fixed { pt: y + size }, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.stack("round", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } }) { mut v =>
             let on = v.hovered() == v.scope_id().child("button")
             let near = v.spring("near", if on { 1.0 } else { 0.0 }, motion.SNAP)
             let disc = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(0xD3142A).with_alpha(0.16 + 0.84 * near)), pad: ui.Insets.zero() })
-            v.button_box("button", "", .Fill, .Fill, disc, .Send)
-            v.describe_label("Send")
-            v.canvas("plane", ui.Size.new(size, size)) { mut c, _ => paper_plane(mut c, size * 0.5 - 0.8, size * 0.5 + 0.4, 0.86, rgb(0xFFFFFF).with_alpha(0.42 + 0.58 * near)) }
+            v.button_box("button", "", .Fill, .Fill, disc, move msg)
+            v.describe_label(label)
+            v.canvas("picture", ui.Size.new(size, size)) { mut c, _ => picture(mut c, rgb(0xFFFFFF).with_alpha(0.42 + 0.58 * near)) }
         }
     }
 }

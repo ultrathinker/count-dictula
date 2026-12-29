@@ -26,6 +26,14 @@ test "silence and room noise leave it low" {
     assert m.level(0.0) == 0.0
 }
 
+test "the strip gives the levels behind its edge, and silence beyond them" {
+    let s = Strip {}
+    for i in 0..5u64 { s.push(i.to_f32()) }
+    s.edge = 3.4
+    // Three levels are past the edge: 0, 1 and 2. The last pushed ones are still to come.
+    assert s.behind(0) == 2.0 && s.behind(2) == 0.0 && s.behind(1) == 1.0 && s.behind(9) == 0.0
+}
+
 test "the strip moves evenly while sound arrives in bursts" {
     let s = Strip {}
     // 25 levels a second, but delivered two at a time; the screen shows 60 frames a second.

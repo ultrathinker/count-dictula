@@ -19,7 +19,7 @@ pub enum Msg {
     Language { index: u64 }
     Paste
     Keep
-    Live
+    Overlay { index: u64 }
     Words { text: str }
     Volume { percent: u32 }
     Autostart
@@ -60,6 +60,7 @@ pub struct State {
     notice_until_ms: u64 = 0
     /// The settings window is as tall as its contents, or as the screen allows.
     window_h: f32 = SETTINGS_H
+    /// Middle of the overlay's lower edge.
     overlay_x: f32 = 0.0
     overlay_y: f32 = 0.0
 }
@@ -69,7 +70,12 @@ const LEVEL_RATE: f32 = 25.0
 const NOTICE_MS: u64 = 3500
 
 fn State.overlay_shown(s: State) -> bool {
-    s.notice_until_ms > 0 || (s.settings.live && (s.phase is .Listening | .Writing))
+    s.notice_until_ms > 0 || (s.settings.overlay != .Off && (s.phase is .Listening | .Writing))
+}
+
+fn State.overlay_size(s: State) -> ui.Size {
+    if s.settings.overlay == .Words { return ui.Size.new(OVERLAY_W, OVERLAY_H) }
+    if s.notice_until_ms > 0 { ui.Size.new(NOTICE_W, SMALL_H) } else { ui.Size.new(SMALL_W, SMALL_H) }
 }
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
@@ -79,10 +85,11 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         sh.on_change { w => .Focus { on: w.focused } }
     }
     if s.overlay_shown() {
+        let size = s.overlay_size()
         sh.window_with(.Overlay, "Count Dictula is listening", ui.app.WindowSpec {
             kind: .OverlayHud {
-                size: ui.Size.new(OVERLAY_W, OVERLAY_H)
-                origin: .Some(ui.app.Point { x: s.overlay_x, y: s.overlay_y })
+                size
+                origin: .Some(ui.app.Point { x: s.overlay_x - size.w * 0.5, y: s.overlay_y - size.h })
             }
         })
     }
@@ -109,7 +116,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Language { index } => s.settings.language = [dictula.core.Language.English, .Russian, .Ukrainian][index]
         .Paste => s.settings.paste = !s.settings.paste
         .Keep => s.settings.keep = !s.settings.keep
-        .Live => s.settings.live = !s.settings.live
+        .Overlay { index } => s.settings.overlay = [dictula.core.Overlay.Words, .Voice, .Off][index]
         .Words { text } => s.settings.words = move text
         .Volume { percent } => s.settings.volume = percent
         .Autostart => s.autostart = !s.autostart
@@ -189,8 +196,8 @@ fn refresh(mut s: State, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { 
     if s.notice_until_ms > 0 && (now_ms() > s.notice_until_ms || s.phase == .Listening) { s.notice_until_ms = 0 }
     if s.phase != was || news {
         let at = Host.overlay_anchor()
-        s.overlay_x = (at >> 32).to_u32().to_i32().to_f32() - OVERLAY_W * 0.5
-        s.overlay_y = (at & 0xFFFFFFFF).to_u32().to_i32().to_f32() - OVERLAY_H - 28.0
+        s.overlay_x = (at >> 32).to_u32().to_i32().to_f32()
+        s.overlay_y = (at & 0xFFFFFFFF).to_u32().to_i32().to_f32() - 28.0
     }
     if s.phase == .Listening && was != .Listening {
         s.meter = dictula.core.Meter {}

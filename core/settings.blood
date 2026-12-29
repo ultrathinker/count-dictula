@@ -25,6 +25,10 @@ pub fn MouseButton.code(button: MouseButton) -> u32 {
     match button { .Off => 0, .Back => 5, .Forward => 6, .Middle => 4 }
 }
 
+/// What the screen shows while listening: the words, a small strip that moves with the voice, or nothing.
+@derive(std.Json, Copy, Eq, Show)
+pub enum Overlay { Words, Voice, Off }
+
 const CTRL_ALT_SPACE: u32 = 0x50020
 
 @derive(std.Json, Eq, Show)
@@ -44,8 +48,7 @@ pub struct Settings {
     pub paste: bool = true
     /// Leave the text on the clipboard.
     pub keep: bool = false
-    /// Show the words on screen while listening.
-    pub live: bool = true
+    pub overlay: Overlay = .Words
     /// Names and terms to listen for, separated by commas.
     pub words: str = ""
 }

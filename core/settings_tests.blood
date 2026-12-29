@@ -1,7 +1,7 @@
 namespace dictula.core
 
 test "settings survive a round trip" {
-    let s = Settings { shortcut: 0x20041, hold: .CapsLock, mouse: .Forward, microphone: "mic {1}", language: .Ukrainian, volume: 55, words: "Blood, Dictula" }
+    let s = Settings { shortcut: 0x20041, hold: .CapsLock, mouse: .Forward, microphone: "mic {1}", language: .Ukrainian, overlay: .Voice, volume: 55, words: "Blood, Dictula" }
     assert Settings.parse(s.to_text()) == s
 }
 

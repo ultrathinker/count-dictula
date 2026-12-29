@@ -188,12 +188,29 @@ pub fn voice(mut v: ui.View<Msg>, strip: dictula.core.Strip, width: f32, height:
         for i in 0..(width / step).to_u64() {
             let x = width - 16.0 - i.to_f32() * step - shift
             if x < 16.0 { break }
-            let back = strip.total.to_f32() - whole + i.to_f32()
-            let level: f32 = 0.0
-            if back >= 0.0 && back.to_u64() < strip.levels.len() { level = strip.levels[strip.levels.len() - 1 - back.to_u64()] }
+            let level = strip.behind(i)
             let near = std.num.min((width - 16.0 - x) / 30.0, (x - 16.0) / 120.0)
             let half = 1.0 + level * (height * 0.5 - 24.0) * std.num.clamp((width - 16.0 - x) / 24.0, 0.0, 1.0)
             rod(mut c, at(x, middle - half), at(x, middle + half), 5.6, red.with_alpha(0.07 * std.num.clamp(near, 0.0, 1.0)))
+        }
+    }
+}
+
+/// The same in the small pill, where it is the main thing: `length` wide from `x`. While the text is
+/// being written, a wave runs through it instead.
+pub fn small_voice(mut v: ui.View<Msg>, strip: dictula.core.Strip, writing: bool, flow: f32, x: f32, length: f32, height: f32) {
+    v.canvas("voice", ui.Size.new(x + length, height)) { mut c, _ =>
+        let step: f32 = 5.6
+        let shift = if writing { 0.0 } else { (strip.edge - std.f32.floor(strip.edge)) * step }
+        for i in 0..(length / step).to_u64() + 1 {
+            let from_left = length - i.to_f32() * step - shift
+            if from_left < 0.0 { break }
+            let level = if writing { 0.16 + 0.14 * std.f32.sin(flow * 7.0 + i.to_f32() * 0.55) } else { strip.behind(i) }
+            // Bars fade in and out at the ends.
+            let shown = std.num.clamp(std.num.min(from_left, length - from_left) / 14.0, 0.0, 1.0)
+            let half = 0.8 + level * (height * 0.5 - 9.0) * shown
+            let ink = ui.Color.mix_srgb(rgb(0xA0182A), rgb(0xF0475A), std.num.min(level * 1.5, 1.0))
+            rod(mut c, at(x + from_left, height * 0.5 - half), at(x + from_left, height * 0.5 + half), 2.8, ink.with_alpha(shown))
         }
     }
 }
@@ -248,9 +265,9 @@ fn Loop.stroke(l: Loop, mut c: ui.canvas.Ctx, width: f32, ink: ui.Color) {
 }
 
 /// Blood running round the card in a thin glass tube. `flow` says how far it has come.
-pub fn artery(mut v: ui.View<Msg>, flow: f32, width: f32, height: f32) {
+pub fn artery(mut v: ui.View<Msg>, flow: f32, width: f32, height: f32, radius: f32, waves: u64) {
     v.canvas("artery", ui.Size.new(width, height)) { mut c, _ =>
-        let l = Loop { left: 4.0, top: 4.0, right: width - 4.0, bottom: height - 4.0, radius: 23.0 }
+        let l = Loop { left: 4.0, top: 4.0, right: width - 4.0, bottom: height - 4.0, radius }
         // Faint enough not to draw the eye from the words. The colours are mixed with the card's,
         // because see-through pieces would show where they overlap.
         let card = overlay_card()
@@ -259,9 +276,9 @@ pub fn artery(mut v: ui.View<Msg>, flow: f32, width: f32, height: f32) {
         l.stroke(mut c, 4.4, ui.Color.mix_srgb(card, rgb(0x5A2A40), 0.55))
         l.stroke(mut c, 2.6, dark)
         let length = l.length()
-        // Three bright waves with soft ends, steeper in front.
-        for wave in 0..3u64 {
-            let front = flow * 90.0 + length * wave.to_f32() / 3.0
+        // Bright waves with soft ends, steeper in front.
+        for wave in 0..waves {
+            let front = flow * 90.0 + length * wave.to_f32() / waves.to_f32()
             for i in 0..26u64 {
                 let part = i.to_f32() / 25.0
                 let glow = if part < 0.25 { part * 4.0 } else { (1.0 - part) / 0.75 }
@@ -269,8 +286,8 @@ pub fn artery(mut v: ui.View<Msg>, flow: f32, width: f32, height: f32) {
                 c.line(l.point(d, 0.0), l.point(d - 7.2, 0.0), ui.canvas.StrokeStyle { width: 2.6, ink: ui.Color.mix_srgb(dark, bright, glow * glow * (3.0 - 2.0 * glow)) })
             }
         }
-        for i in 0..22u64 {
-            let d = flow * (34.0 + (i * 7 % 11).to_f32() * 5.0) + length * i.to_f32() / 22.0
+        for i in 0..std.num.min((length / 65.0).to_u64(), 22) {
+            let d = flow * (34.0 + (i * 7 % 11).to_f32() * 5.0) + i.to_f32() * 65.0
             let p = l.point(d, (i % 3).to_f32() * 0.5 - 0.5)
             disc(mut c, p.x, p.y, 0.6 + (i % 4).to_f32() * 0.15, rgb(0xFFC2CA).with_alpha(0.4))
         }

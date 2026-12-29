@@ -52,6 +52,13 @@ pub fn Strip.push(mut s: Strip, level: f32) {
     if s.levels.len() > STRIP_LENGTH { let _ = s.levels.remove(0) ?? 0.0 }
 }
 
+/// The level `back` places before the edge; 0 is the one at the edge. Silence where there is none.
+pub fn Strip.behind(s: Strip, back: u64) -> f32 {
+    let from_end = s.total.to_f32() - std.f32.floor(s.edge) + back.to_f32()
+    if from_end < 0.0 || from_end.to_u64() >= s.levels.len() { return 0.0 }
+    s.levels[s.levels.len() - 1 - from_end.to_u64()]
+}
+
 /// Moves on by `passed` seconds, when `rate` levels arrive in a second.
 pub fn Strip.advance(mut s: Strip, passed: f32, rate: f32) {
     let ahead = s.total.to_f32() - STRIP_LAG
