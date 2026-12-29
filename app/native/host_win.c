@@ -409,9 +409,9 @@ static DWORD WINAPI host_thread(void *ready) {
     return 0;
 }
 
-int32_t dictula_host_start(void) {
-    g_single = CreateMutexW(NULL, FALSE, L"Local\\CountDictula.Running");
-    if (GetLastError() == ERROR_ALREADY_EXISTS || (!g_single && GetLastError() == ERROR_ACCESS_DENIED)) {
+int32_t dictula_host_start(int32_t separate) {
+    if (!separate) g_single = CreateMutexW(NULL, FALSE, L"Local\\CountDictula.Running");
+    if (!separate && (GetLastError() == ERROR_ALREADY_EXISTS || (!g_single && GetLastError() == ERROR_ACCESS_DENIED))) {
         HWND other = FindWindowW(HOST_CLASS, NULL);
         if (other) {
             AllowSetForegroundWindow(ASFW_ANY);
@@ -902,38 +902,74 @@ uint64_t dictula_overlay_anchor(void) {
 static const uint8_t g_crest_png[] = {
 #embed "crest.png"
 };
+/* A wallpaper tile that repeats without seams, and the ornament of a top left corner: white on black. */
+static const uint8_t g_damask_png[] = {
+#embed "damask.png"
+};
+static const uint8_t g_corner_png[] = {
+#embed "corner.png"
+};
 
-size_t dictula_crest(uint8_t *rgba, size_t cap, uint32_t size) {
-    size_t bytes = (size_t)size * size * 4u;
-    if (size == 0 || size > 2048 || cap < bytes) return 0;
+/* Decodes a PNG and scales it, 4 bytes to a pixel. */
+static bool png_scaled(const uint8_t *png, size_t png_len, uint8_t *rgba, uint32_t width, uint32_t height) {
     com_ready();
     IWICImagingFactory *wic = NULL;
     IWICStream *stream = NULL;
-    IWICBitmapDecoder *png = NULL;
+    IWICBitmapDecoder *decoder = NULL;
     IWICBitmapFrameDecode *frame = NULL;
     IWICFormatConverter *premultiplied = NULL, *straight = NULL;
     IWICBitmapScaler *scaler = NULL;
     HRESULT hr = CoCreateInstance(&DICTULA_CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &DICTULA_IID_IWICImagingFactory, (void **)&wic);
     if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateStream(wic, &stream);
-    if (SUCCEEDED(hr)) hr = IWICStream_InitializeFromMemory(stream, (BYTE *)g_crest_png, sizeof g_crest_png);
-    if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateDecoderFromStream(wic, (IStream *)stream, NULL, WICDecodeMetadataCacheOnDemand, &png);
-    if (SUCCEEDED(hr)) hr = IWICBitmapDecoder_GetFrame(png, 0, &frame);
+    if (SUCCEEDED(hr)) hr = IWICStream_InitializeFromMemory(stream, (BYTE *)png, (DWORD)png_len);
+    if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateDecoderFromStream(wic, (IStream *)stream, NULL, WICDecodeMetadataCacheOnDemand, &decoder);
+    if (SUCCEEDED(hr)) hr = IWICBitmapDecoder_GetFrame(decoder, 0, &frame);
     /* Scaling premultiplied colours keeps the edges clean. */
     if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateFormatConverter(wic, &premultiplied);
     if (SUCCEEDED(hr)) hr = IWICFormatConverter_Initialize(premultiplied, (IWICBitmapSource *)frame, &DICTULA_WIC_PRGBA, WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom);
     if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateBitmapScaler(wic, &scaler);
-    if (SUCCEEDED(hr)) hr = IWICBitmapScaler_Initialize(scaler, (IWICBitmapSource *)premultiplied, size, size, WICBitmapInterpolationModeFant);
+    if (SUCCEEDED(hr)) hr = IWICBitmapScaler_Initialize(scaler, (IWICBitmapSource *)premultiplied, width, height, WICBitmapInterpolationModeFant);
     if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateFormatConverter(wic, &straight);
     if (SUCCEEDED(hr)) hr = IWICFormatConverter_Initialize(straight, (IWICBitmapSource *)scaler, &DICTULA_WIC_RGBA, WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom);
-    if (SUCCEEDED(hr)) hr = IWICFormatConverter_CopyPixels(straight, NULL, size * 4u, (UINT)bytes, rgba);
+    if (SUCCEEDED(hr)) hr = IWICFormatConverter_CopyPixels(straight, NULL, width * 4u, width * height * 4u, rgba);
     if (straight) IWICFormatConverter_Release(straight);
     if (scaler) IWICBitmapScaler_Release(scaler);
     if (premultiplied) IWICFormatConverter_Release(premultiplied);
     if (frame) IWICBitmapFrameDecode_Release(frame);
-    if (png) IWICBitmapDecoder_Release(png);
+    if (decoder) IWICBitmapDecoder_Release(decoder);
     if (stream) IWICStream_Release(stream);
     if (wic) IWICImagingFactory_Release(wic);
-    return SUCCEEDED(hr) ? bytes : 0;
+    return SUCCEEDED(hr);
+}
+
+static size_t picture_bytes(size_t cap, uint32_t width, uint32_t height) {
+    size_t bytes = (size_t)width * height * 4u;
+    return width == 0 || height == 0 || width > 2048 || height > 2048 || cap < bytes ? 0 : bytes;
+}
+
+size_t dictula_crest(uint8_t *rgba, size_t cap, uint32_t size) {
+    size_t bytes = picture_bytes(cap, size, size);
+    return bytes && png_scaled(g_crest_png, sizeof g_crest_png, rgba, size, size) ? bytes : 0;
+}
+
+size_t dictula_ornament(uint8_t *rgba, size_t cap, uint32_t which, uint32_t color, uint32_t flip, uint32_t width, uint32_t height) {
+    size_t bytes = picture_bytes(cap, width, height);
+    uint8_t *mask = bytes ? malloc(bytes) : NULL;
+    if (!mask) return 0;
+    bool ok = which == DICTULA_DAMASK ? png_scaled(g_damask_png, sizeof g_damask_png, mask, width, height)
+                                      : png_scaled(g_corner_png, sizeof g_corner_png, mask, width, height);
+    for (uint32_t y = 0; ok && y < height; y++) {
+        for (uint32_t x = 0; x < width; x++) {
+            uint32_t from_x = flip & 1u ? width - 1 - x : x, from_y = flip & 2u ? height - 1 - y : y;
+            uint8_t *to = rgba + ((size_t)y * width + x) * 4u;
+            to[0] = (uint8_t)(color >> 16);
+            to[1] = (uint8_t)(color >> 8);
+            to[2] = (uint8_t)color;
+            to[3] = mask[((size_t)from_y * width + from_x) * 4u];
+        }
+    }
+    free(mask);
+    return ok ? bytes : 0;
 }
 
 static double clock_seconds(void) {

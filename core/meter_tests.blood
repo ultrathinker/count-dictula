@@ -8,7 +8,7 @@ fn tone(gain: f32) -> f32 {
 
 test "full scale is about zero decibels, and no sound is far below" {
     assert (decibels(tone(1.0)) + 3.0).abs() < 0.2
-    assert decibels(mean_square([0.0, 0.0])) < SILENCE_DB && decibels(mean_square([])) < SILENCE_DB
+    assert decibels(mean_square([0.0, 0.0])) < -100.0 && decibels(mean_square([])) < -100.0
 }
 
 test "a voice fills the meter on loud and quiet microphones alike" {

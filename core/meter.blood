@@ -2,9 +2,6 @@
 /// sound it heard lately rather than against full scale.
 namespace dictula.core
 
-/// Quieter than this all along means that the microphone gives no sound at all.
-pub const SILENCE_DB: f32 = -62.0
-
 const RANGE_DB: f32 = 30.0
 /// Room noise must not fill the meter, however quiet the microphone is.
 const QUIETEST_REFERENCE_DB: f32 = -40.0

@@ -9,8 +9,12 @@ pub const TRAY_IDLE: u32 = 0
 pub const TRAY_LISTENING: u32 = 1
 pub const TRAY_BUSY: u32 = 2
 
+/// `Host.ornament` pictures.
+pub const DAMASK: u32 = 0
+pub const CORNER: u32 = 1
+
 pub shareable extern service Host {
-    fn start() -> i32 = "dictula_host_start"
+    fn start(separate: i32) -> i32 = "dictula_host_start"
     fn stop() -> () = "dictula_host_stop"
     fn event_wait(timeout_ms: u32) -> u32 = "dictula_event_wait"
     fn event_wake() -> () = "dictula_event_wake"
@@ -40,6 +44,7 @@ pub shareable extern service Host {
     fn dir_settings(mut out: [u8]) -> u64 = "dictula_dir_settings"
     fn overlay_anchor() -> u64 = "dictula_overlay_anchor"
     fn crest(mut rgba: [u8], size: u32) -> u64 = "dictula_crest"
+    fn ornament(mut rgba: [u8], which: u32, color: u32, flip: u32, width: u32, height: u32) -> u64 = "dictula_ornament"
     fn screen_height() -> u32 = "dictula_screen_height"
     fn mic_pretend(samples: [f32]) -> () = "dictula_mic_pretend"
     fn clock_function() -> u64 = "dictula_clock_function"

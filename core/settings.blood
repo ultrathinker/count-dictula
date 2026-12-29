@@ -47,7 +47,7 @@ pub struct Settings {
     /// Type the text into the active window.
     pub paste: bool = true
     /// Leave the text on the clipboard.
-    pub keep: bool = false
+    pub keep: bool = true
     pub overlay: Overlay = .Words
     /// Names and terms to listen for, separated by commas.
     pub words: str = ""

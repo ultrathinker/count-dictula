@@ -10,7 +10,7 @@ pub enum Menu { None, Hold, Mouse, Mic }
 
 pub enum Msg {
     CloseSettings
-    Focus { on: bool }
+    Window { info: ui.WindowInfo }
     Record
     Open { menu: Menu }
     Hold { index: u64 }
@@ -42,7 +42,7 @@ pub struct State {
     mic_names: Vec<str> = []
     mic_at: Option<u64> = .Some(0)
     autostart: bool = false
-    crest: ui.ImageId = ui.ImageId.none()
+    art: Art = Art {}
     phase: Phase = .Loading
     text: str = ""
     meter: dictula.core.Meter = dictula.core.Meter {}
@@ -60,6 +60,9 @@ pub struct State {
     notice_until_ms: u64 = 0
     /// The settings window is as tall as its contents, or as the screen allows.
     window_h: f32 = SETTINGS_H
+    /// Its size now, which the user can change.
+    win_w: f32 = SETTINGS_W
+    win_h: f32 = SETTINGS_H
     /// Middle of the overlay's lower edge.
     overlay_x: f32 = 0.0
     overlay_y: f32 = 0.0
@@ -70,7 +73,7 @@ const LEVEL_RATE: f32 = 25.0
 const NOTICE_MS: u64 = 3500
 
 fn State.overlay_shown(s: State) -> bool {
-    s.notice_until_ms > 0 || (s.settings.overlay != .Off && (s.phase is .Listening | .Writing))
+    s.notice_until_ms > 0 || (s.settings.overlay != .Off && (s.phase == .Listening || (s.phase == .Writing && !s.text.is_empty())))
 }
 
 fn State.overlay_size(s: State) -> ui.Size {
@@ -82,7 +85,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.settings_open {
         sh.window(.Settings, "Count Dictula", SETTINGS_W, s.window_h)
         sh.on_close(.CloseSettings)
-        sh.on_change { w => .Focus { on: w.focused } }
+        sh.on_change { w => .Window { info: w } }
     }
     if s.overlay_shown() {
         let size = s.overlay_size()
@@ -107,7 +110,13 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     s.menu = .None
     match move msg {
         .CloseSettings => { s.settings_open = false; s.recording = false }
-        .Focus { on } => { s.focused = on; s.menu = was; if !on { s.recording = false } }
+        .Window { info } => {
+            s.focused = info.focused
+            s.win_w = info.w
+            s.win_h = info.h
+            s.menu = was
+            if !s.focused { s.recording = false }
+        }
         .Record => s.recording = !s.recording
         .Open { menu } => if was != menu { s.menu = menu }
         .Hold { index } => s.settings.hold = [dictula.core.HoldKey.Off, .RightCtrl, .RightAlt, .CapsLock, .Menu][index]
@@ -220,25 +229,38 @@ fn refresh(mut s: State, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { 
     s.flow += passed * pace
 }
 
-/// Gives the settings window its picture of the crest, as sharp as the screen is. `of` is the
-/// window and the size in pixels that it was made for.
-fn load_crest(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut of: (u64, u64)) needs { Host, ui.WindowHost } {
+/// Gives the settings window its pictures, as sharp as the screen is. `of` is the window that has
+/// them and the scale they were made for, in percent.
+fn load_art(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut of: (u64, u64)) needs { Host, ui.WindowHost } {
     let .Some(info) = r.window(.Settings) else {
         of = (0, 0)
-        s.crest = ui.ImageId.none()
+        s.art = Art {}
         return
     }
-    let size = std.f32.round(CREST * info.scale).to_u64()
-    let wanted = (r.window_handle(.Settings), size)
-    if of == wanted || size == 0 { return }
+    let wanted = (r.window_handle(.Settings), std.f32.round(info.scale * 100.0).to_u64())
+    if of == wanted || wanted.1 == 0 { return }
     of = wanted
-    let rgba = Vec.filled<u8>(size * size * 4, 0)
-    if Host.crest(mut rgba, size.to_u32()) == 0 { return }
+    let scale = info.scale
     let _ = r.with_window(.Settings) { mut w =>
-        if !s.crest.is_none() { w.release_image(s.crest) }
-        s.crest = w.upload_image(rgba, size, size)
+        let old = [s.art.crest, s.art.damask, s.art.corners[0], s.art.corners[1]]
+        for image in old { if !image.is_none() { w.release_image(image) } }
+        let crest = pixels(CREST, scale)
+        let rgba = Vec.filled<u8>(crest.to_u64() * crest.to_u64() * 4, 0)
+        if Host.crest(mut rgba, crest) > 0 { s.art.crest = w.upload_image(rgba, crest.to_u64(), crest.to_u64()) }
+        s.art.damask = ornament(mut w, DAMASK, 0xB85A58, 0, pixels(DAMASK_W, scale), pixels(DAMASK_H, scale))
+        let large = pixels(WINDOW_CORNER, scale)
+        s.art.corners[0] = ornament(mut w, CORNER, 0x9C5565, 1, large, large)
+        s.art.corners[1] = ornament(mut w, CORNER, 0x9C5565, 2, large, large)
     }
     r.invalidate(.Settings)
+}
+
+fn pixels(points: f32, scale: f32) -> u32 { std.f32.round(points * scale).to_u32() }
+
+fn ornament(mut w: ui.Window, which: u32, color: u32, flip: u32, width: u32, height: u32) -> ui.ImageId needs { Host, ui.WindowHost } {
+    let rgba = Vec.filled<u8>(width.to_u64() * height.to_u64() * 4, 0)
+    if Host.ornament(mut rgba, which, color, flip, width, height) == 0 { return ui.ImageId.none() }
+    w.upload_image(rgba, width.to_u64(), height.to_u64())
 }
 
 fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: str) needs { Host, std.sys.Fs, ui.WindowHost } {
@@ -247,7 +269,7 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
     defer r.close()
     r.set_quit_policy(.Explicit)
     let smooth = false
-    let crest_of: (u64, u64) = (0, 0)
+    let art_of: (u64, u64) = (0, 0)
     while r.next(mut s, shell, draw, on) {
         loop {
             match Host.ui_event() {
@@ -262,7 +284,7 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
                 _ => {}
             }
         }
-        load_crest(mut r, mut s, mut crest_of)
+        load_art(mut r, mut s, mut art_of)
         if r.find_slot(.Settings) is .Some(slot) {
             // Blood flows as well at 30 frames a second as at 240, for less work.
             if r.take_slot(slot) is .Some(window) {
@@ -332,6 +354,7 @@ pub fn main() -> u8 {
         let folder_len = Host.dir_settings(mut folder)
         let file = "${text_of(folder, folder_len)}settings.json"
         let in_tray = false
+        let separate = false
         let at: u64 = 0
         while at < args.len() {
             if args[at] == "--tray" {
@@ -343,13 +366,14 @@ pub fn main() -> u8 {
             } else if args[at] == "--settings" && at + 1 < args.len() {
                 at += 1
                 file = args[at].clone()
+                separate = true
             } else {
                 std.sys.Stdio.eprintln("usage: count-dictula [--tray] [--settings FILE.json] [--microphone FILE.wav] | --transcribe FILE.wav [en|ru|uk]")
                 return 2
             }
             at += 1
         }
-        match Host.start() {
+        match Host.start(if separate { 1 } else { 0 }) {
             0 => {}
             1 => return 0
             _ => return 1

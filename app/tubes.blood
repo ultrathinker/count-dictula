@@ -13,6 +13,8 @@ fn at(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x, y } }
 
 pub fn ink() -> ui.Color { rgb(0xF6ECEF) }
 pub fn muted() -> ui.Color { rgb(0xBC9FAC) }
+/// Blood in the tubes and in the crest: deep, so that it does not shout.
+fn blood_color() -> ui.Color { rgb(0xA80F23) }
 pub fn overlay_card() -> ui.Color { rgb(0x1F0911) }
 
 /// For triangles that touch: smoothed edges would show as thin lines between them.
@@ -47,7 +49,7 @@ fn bubbles(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, count: u64, r
         let start = (n % 100).to_f32() / 100.0
         let period = ((2600.0 + length * 11.0) * (0.7 + (n % 97).to_f32() / 97.0)).to_u64() * 1_000_000
         c.line(at(a.x + ox, a.y + oy), at(b.x + ox, b.y + oy), ui.canvas.StrokeStyle {
-            width: size, ink: rgb(0xFFB3BE).with_alpha(0.9), s0: start, s1: start + 0.2 / length, caps: ui.CAP_ROUND
+            width: size, ink: rgb(0xFFB3BE).with_alpha(0.75), s0: start, s1: start + 0.2 / length, caps: ui.CAP_ROUND
             drift: if flowing { .Slide { period_ns: period } } else { .Still }
         })
     }
@@ -60,8 +62,8 @@ pub fn plumbing(mut v: ui.View<Msg>, height: f32, mouths: [f32], flowing: bool) 
     let top = CREST * 0.92
     let bottom = mouths[mouths.len() - 1]
     v.canvas("plumbing", ui.Size.new(TUBE_W, height)) { mut c, _ =>
-        let glass = rgb(0x5A2A40)
-        let blood = rgb(0xCB1228)
+        let glass = rgb(0x6B3848)
+        let blood = blood_color()
         fill_crest(mut c, blood)
         rod(mut c, at(TUBE_X, top), at(TUBE_X, bottom), GLASS, glass)
         for y in mouths { c.line(at(TUBE_X, y), at(TUBE_W - 3.0, y), ui.canvas.StrokeStyle { width: GLASS, ink: glass }) }
@@ -76,7 +78,7 @@ pub fn plumbing(mut v: ui.View<Msg>, height: f32, mouths: [f32], flowing: bool) 
                 let e = at(TUBE_X, bottom + 90.0 - inset)
                 let part = (110.0 - inset * 2.0 * 0.7) / (e.y - s.y)
                 c.set_clip(ui.Rect { x: 0.0, y: top, w: TUBE_W, h: bottom - top })
-                c.line(s, e, ui.canvas.StrokeStyle { width: INSIDE, ink: rgb(0x6A0412).with_alpha(0.13), s0: 0.0, s1: part, drift: .Slide { period_ns: 4_600_000_000 } })
+                c.line(s, e, ui.canvas.StrokeStyle { width: INSIDE, ink: rgb(0x4A0410).with_alpha(0.13), s0: 0.0, s1: part, drift: .Slide { period_ns: 4_600_000_000 } })
                 c.clear_clip()
             }
         }
@@ -86,11 +88,11 @@ pub fn plumbing(mut v: ui.View<Msg>, height: f32, mouths: [f32], flowing: bool) 
         }
         crest_bubbles(mut c, flowing)
         // Light on the glass, and a collar where each branch enters its section.
-        let shine = rgb(0xFFFFFF).with_alpha(0.3)
+        let shine = rgb(0xFFC9D0).with_alpha(0.3)
         rod(mut c, at(TUBE_X - 5.0, top + 4.0), at(TUBE_X - 5.0, bottom), 1.8, shine)
         for y in mouths {
             rod(mut c, at(TUBE_X + 13.0, y - 5.0), at(TUBE_W - 8.0, y - 5.0), 1.8, shine)
-            rod(mut c, at(TUBE_W - 3.0, y - 11.0), at(TUBE_W - 3.0, y + 11.0), 6.0, rgb(0x8A5870))
+            rod(mut c, at(TUBE_W - 3.0, y - 11.0), at(TUBE_W - 3.0, y + 11.0), 6.0, rgb(0x7E4C5B))
         }
     }
 }
@@ -142,6 +144,125 @@ pub fn crest(mut v: ui.View<Msg>, image: ui.ImageId) {
     }
 }
 
+/// The pictures of the settings window, made for its screen.
+pub struct Art {
+    crest: ui.ImageId = ui.ImageId.none()
+    damask: ui.ImageId = ui.ImageId.none()
+    /// Ornaments for the top right and the bottom left of the window.
+    corners: [ui.ImageId; 2] = [ui.ImageId.none(); 2]
+}
+
+pub const DAMASK_W: f32 = 132.0
+pub const DAMASK_H: f32 = 176.0
+pub const WINDOW_CORNER: f32 = 104.0
+
+/// Something at `x`, `y` in a stack.
+fn placed(mut v: ui.View<Msg>, key: str, image: ui.ImageId, x: f32, y: f32, size: f32, opacity: f32) {
+    if image.is_none() { return }
+    v.row(key, ui.Box { h: .Fixed { pt: y + size }, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.image_styled("picture", ui.Size.new(size, size), image, v.style(ui.Style { opacity }))
+    }
+}
+
+/// Damask wallpaper with a faint red light behind the title, and ornaments in two corners. The
+/// lower one needs `room`: in a low window the cards scroll and would run over it.
+pub fn wallpaper(mut v: ui.View<Msg>, art: Art, width: f32, height: f32, room: bool) {
+    v.stack("wallpaper", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: v.style(ui.Style { bg: .Some(rgb(0x10070A)), clip_children: true }) }) { mut v =>
+        v.decorative()
+        light(mut v, "glow", rgb(0x54121D), width * 0.5, 30.0, width * 0.16, 330.0, 0.34, width, height)
+        if !art.damask.is_none() {
+            let faint = v.style(ui.Style { opacity: 0.055 })
+            for row in 0..std.num.min((height / DAMASK_H).to_u64() + 1, 12) {
+                v.row("damask$row", ui.Box { h: .Fixed { pt: DAMASK_H * (row + 1).to_f32() }, align: .End }) { mut v =>
+                    for i in 0..std.num.min((width / DAMASK_W).to_u64() + 1, 20) {
+                        v.image_styled("tile$i", ui.Size.new(DAMASK_W, DAMASK_H), art.damask, faint)
+                    }
+                }
+            }
+        }
+        // Night gathers at the bottom, and most of all on the left.
+        v.canvas("night", ui.Size.new(width, height)) { mut c, _ =>
+            let dark = rgb(0x080305)
+            let rows = [(0.0f32, 0.0f32, 0.0f32), (0.16, 0.35, 0.05), (0.42, 0.86, 0.30), (0.7, 0.95, 0.55), (1.0, 0.98, 0.72)]
+            for i in 0..4u64 {
+                let up = rows[i].0 * height
+                let down = rows[i + 1].0 * height
+                let (a, b) = (dark.with_alpha(rows[i].1), dark.with_alpha(rows[i].2))
+                let (d, e) = (dark.with_alpha(rows[i + 1].1), dark.with_alpha(rows[i + 1].2))
+                c.tri(at(0.0, up), at(width, up), at(0.0, down), a, b, d, SEAMLESS)
+                c.tri(at(width, up), at(0.0, down), at(width, down), b, d, e, SEAMLESS)
+            }
+        }
+        placed(mut v, "right", art.corners[0], width - WINDOW_CORNER - 6.0, 6.0, WINDOW_CORNER, 0.34)
+        if room { placed(mut v, "left", art.corners[1], 6.0, height - WINDOW_CORNER - 6.0, WINDOW_CORNER, 0.34) }
+    }
+}
+
+/// The back of a card: dark at the top, blood gathering in the lower right corner, a double line
+/// with ornaments around it, and a few bubbles that nobody is meant to look at.
+pub fn card_back(mut v: ui.View<Msg>, width: f32, height: f32, flowing: bool, seed: u64) {
+    v.stack("back", ui.Box { h: .Fixed { pt: height } }) { mut v =>
+        v.decorative()
+        let base = v.style(ui.Style {
+            radius: 9.0, border_w: 1.4, border: .Some(rgb(0x7B4553))
+            gradient: .Some(ui.Gradient { from: rgb(0x36161E).with_alpha(0.96), to: rgb(0x21090F).with_alpha(0.96), vertical: true })
+        })
+        v.col("base", ui.Box { h: .Fill, style: base }) { mut _v => }
+        light(mut v, "pool", rgb(0x7E1022), width * 0.84, height + 10.0, width * 0.1, width * 0.62, 0.32, width - 2.0, height - 2.0)
+        v.canvas("inside", ui.Size.new(width, height)) { mut c, _ =>
+            floating(mut c, width, height, flowing, seed)
+            // An inner line, cut off at the corners by curls.
+            let ink = rgb(0xA0636F).with_alpha(0.5)
+            let st = ui.canvas.StrokeStyle { width: 1.0, ink }
+            let gap: f32 = 36.0
+            c.line(at(gap, 5.0), at(width - gap, 5.0), st)
+            c.line(at(gap, height - 5.0), at(width - gap, height - 5.0), st)
+            c.line(at(5.0, gap), at(5.0, height - gap), st)
+            c.line(at(width - 5.0, gap), at(width - 5.0, height - gap), st)
+            for right in [false, true] {
+                for low in [false, true] { curls(mut c, if right { width } else { 0.0 }, if low { height } else { 0.0 }, if right { -1.0 } else { 1.0 }, if low { -1.0 } else { 1.0 }, ink) }
+            }
+        }
+    }
+}
+
+/// The ornament in a corner of a card: `sx` and `sy` point from the corner into the card.
+fn curls(mut c: ui.canvas.Ctx, x: f32, y: f32, sx: f32, sy: f32, ink: ui.Color) {
+    let fine = ui.canvas.StrokeStyle { width: 1.0, ink, caps: ui.CAP_ROUND }
+    let bold = ui.canvas.StrokeStyle { width: 1.5, ink, caps: ui.CAP_ROUND }
+    c.quad_bezier(at(x + sx * 5.0, y + sy * 36.0), at(x + sx * 11.0, y + sy * 11.0), at(x + sx * 36.0, y + sy * 5.0), fine)
+    // The same curl on both sides of the diagonal.
+    for over in [false, true] {
+        let p = [(5.6f32, 16.0f32), (12.2, 13.8), (5.2, 24.0), (8.4, 30.5), (4.6, 9.4), (9.2, 9.8)]
+        let q: [ui.canvas.Pt; 6] = [at(0.0, 0.0); 6]
+        for i in 0..6u64 { q[i] = if over { at(x + sx * p[i].1, y + sy * p[i].0) } else { at(x + sx * p[i].0, y + sy * p[i].1) } }
+        let eye = if over { at(x + sx * 16.4, y + sy * 8.6) } else { at(x + sx * 8.6, y + sy * 16.4) }
+        c.arc(eye, 3.3, 0.0, QUARTER * 4.0, fine)
+        disc(mut c, eye.x, eye.y, 1.1, ink)
+        c.quad_bezier(q[0], q[2], q[3], bold)
+        c.quad_bezier(q[4], q[5], q[1], fine)
+    }
+    disc(mut c, x + sx * 6.6, y + sy * 6.6, 1.5, ink)
+}
+
+/// Hollow bubbles rising slowly through a card.
+fn floating(mut c: ui.canvas.Ctx, width: f32, height: f32, flowing: bool, seed: u64) {
+    c.set_clip(ui.Rect { x: 7.0, y: 7.0, w: width - 14.0, h: height - 14.0 })
+    for i in 0..5u64 {
+        let n = seed * 23 + i * 41
+        let x = 30.0 + (n * 13 % 97).to_f32() / 97.0 * (width - 60.0)
+        let size = 3.0 + (n % 4).to_f32() * 1.5
+        let start = (n * 7 % 90).to_f32() / 100.0
+        let drift: ui.canvas.Drift = if flowing { .Slide { period_ns: (9_000 + n * 577 % 11_000) * 1_000_000 } } else { .Still }
+        // A disc with a darker one on it looks like a ring; a dot of light makes it a bubble.
+        let film = [(size, rgb(0xD0667A).with_alpha(0.34), 0.0f32), (size - 1.5, rgb(0x2C0C13).with_alpha(0.85), 0.0), (size * 0.3, rgb(0xFFD5DB).with_alpha(0.5), -size * 0.2)]
+        for f in film {
+            c.line(at(x + f.2, height + f.2), at(x + f.2, f.2), ui.canvas.StrokeStyle { width: f.0, ink: f.1, s0: start, s1: start + 0.2 / height, caps: ui.CAP_ROUND, drift })
+        }
+    }
+    c.clear_clip()
+}
+
 /// A slider that is a test tube: the louder, the fuller. `percent` is 0 to 100.
 pub fn blood_slider(mut v: ui.View<Msg>, key: str, label: str, percent: u32, width: f32, flowing: bool, change: |u32| -> Msg) {
     v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 26.0 } }) { mut v =>
@@ -164,13 +285,13 @@ pub fn blood_slider(mut v: ui.View<Msg>, key: str, label: str, percent: u32, wid
         v.canvas("glass", ui.Size.new(width, 26.0)) { mut c, _ =>
             let y: f32 = 13.0
             let full = 11.0 + (width - 22.0) * percent.to_f32() / 100.0
-            rod(mut c, at(11.0, y), at(width - 11.0, y), GLASS, rgb(0x5A2A40))
+            rod(mut c, at(11.0, y), at(width - 11.0, y), GLASS, rgb(0x6B3848))
             rod(mut c, at(11.0, y), at(width - 11.0, y), INSIDE, rgb(0x1A0A12))
             if percent > 0 {
-                rod(mut c, at(11.0, y), at(full, y), INSIDE, rgb(0xCB1228))
+                rod(mut c, at(11.0, y), at(full, y), INSIDE, blood_color())
                 bubbles(mut c, at(11.0, y), at(full, y), 5, INSIDE, flowing, 3)
             }
-            rod(mut c, at(14.0, y - 5.0), at(width - 14.0, y - 5.0), 1.8, rgb(0xFFFFFF).with_alpha(0.3))
+            rod(mut c, at(14.0, y - 5.0), at(width - 14.0, y - 5.0), 1.6, rgb(0xFFC9D0).with_alpha(0.25))
         }
     }
 }
@@ -297,27 +418,28 @@ pub fn artery(mut v: ui.View<Msg>, flow: f32, width: f32, height: f32, radius: f
 /// Soft white light behind a word that starts at `x` and is `length` long, on a card of the given
 /// size. `heat` is 0 to 1, and so is `lead`, which makes the light of the last word stronger.
 pub fn haze(mut v: ui.View<Msg>, key: str, x: f32, y: f32, length: f32, heat: f32, lead: f32, width: f32, height: f32) {
-    light(mut v, "$key.wide", x, y, length, 19.0 + 13.0 * lead, heat * (0.15 + 0.17 * lead), width, height)
+    let white = rgb(0xFFF4F5)
+    light(mut v, "$key.wide", white, x, y, length, 19.0 + 13.0 * lead, heat * (0.15 + 0.17 * lead), width, height)
     // A bright core close to the letters.
-    if lead > 0.0 { light(mut v, "$key.core", x, y, length, 16.0, heat * lead * 0.26, width, height) }
+    if lead > 0.0 { light(mut v, "$key.core", white, x, y, length, 16.0, heat * lead * 0.26, width, height) }
 }
 
-/// Light along a line through the word, fading out to nothing at `reach`.
-fn light(mut v: ui.View<Msg>, key: str, x: f32, y: f32, length: f32, reach: f32, strength: f32, width: f32, height: f32) {
+/// Light along a line of `length` from `x`, `y`, fading out to nothing at `reach`.
+fn light(mut v: ui.View<Msg>, key: str, color: ui.Color, x: f32, y: f32, length: f32, reach: f32, strength: f32, width: f32, height: f32) {
     // How far out, and how much light is left there.
     let rings = [(0.0f32, 1.0f32), (0.2, 0.92), (0.4, 0.71), (0.6, 0.41), (0.8, 0.13), (1.0, 0.0)]
-    let white = rgb(0xFFF4F5)
     let middle = x + length * 0.5
     let half = std.num.max(length * 0.5 - 5.0, 2.0)
     // One canvas for each half: together they need more triangles than one can hold.
     for side in [-1.0f32, 1.0] {
         v.canvas("$key$side", ui.Size.new(width, height)) { mut c, _ =>
+            c.set_clip(ui.Rect { x: 0.0, y: 0.0, w: width, h: height })
             let end = middle + side * half
             for k in 0..5u64 {
                 let near = rings[k].0 * reach
                 let far = rings[k + 1].0 * reach
-                let a = white.with_alpha(rings[k].1 * strength)
-                let b = white.with_alpha(rings[k + 1].1 * strength)
+                let a = color.with_alpha(rings[k].1 * strength)
+                let b = color.with_alpha(rings[k + 1].1 * strength)
                 for up in [-1.0f32, 1.0] {
                     c.tri(at(middle, y + up * near), at(end, y + up * near), at(middle, y + up * far), a, a, b, SEAMLESS)
                     c.tri(at(end, y + up * near), at(middle, y + up * far), at(end, y + up * far), a, b, b, SEAMLESS)

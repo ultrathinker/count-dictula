@@ -2,7 +2,7 @@
 namespace dictula
 
 pub const SETTINGS_W: f32 = 660.0
-pub const SETTINGS_H: f32 = HEADER + 11.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE * 2.0
+pub const SETTINGS_H: f32 = HEADER + 11.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE + BOTTOM
 pub const OVERLAY_W: f32 = 600.0
 pub const OVERLAY_H: f32 = 152.0
 /// Without the words the overlay is a small pill, wider when it has something to say.
@@ -11,6 +11,8 @@ pub const SMALL_H: f32 = 40.0
 pub const NOTICE_W: f32 = 430.0
 
 const EDGE: f32 = 16.0
+/// Room for the ornament under the last card.
+const BOTTOM: f32 = 46.0
 const HEADER: f32 = CREST + 14.0
 const ROW: f32 = 38.0
 const HEAD: f32 = 28.0
@@ -27,19 +29,20 @@ const MOUSE_LABELS: [str; 4] = ["Off", "Back button", "Forward button", "Middle 
 const OVERLAY_LABELS: [str; 3] = ["The words", "My voice", "Nothing"]
 const LANGUAGE_LABELS: [str; 3] = ["English", "Russian", "Ukrainian"]
 
-fn surface() -> ui.Color { rgb(0x231019) }
+const CARD_W: f32 = SETTINGS_W - EDGE * 2.0 - 6.0 - (TUBE_W - 3.0)
 
-fn section(mut v: ui.View<Msg>, key: str, title: str, rows: u64, body: |mut ui.View<Msg>| -> ()) {
-    let card = v.style(ui.Style {
-        radius: 16.0, corners: .Squircle, bg: .Some(rgb(0x231019).with_alpha(0.94))
-        border_w: 1.0, border: .Some(rgb(0x4F2438)), pad: ui.Insets.xy(18.0, PAD)
-    })
-    v.col(key, ui.Box { h: .Fixed { pt: section_height(rows) }, style: card }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed { pt: HEAD }, align: .Center }) { mut v =>
-            v.text("title", title, v.style(ui.Style { color: .Some(rgb(0xFF6B78)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) }))
-            v.describe_heading()
+/// One card of settings.
+fn section(mut v: ui.View<Msg>, s: State, index: u64, title: str, body: |mut ui.View<Msg>| -> ()) {
+    let height = section_height(SECTIONS[index])
+    v.stack("section$index", ui.Box { w: .Fixed { pt: CARD_W }, h: .Fixed { pt: height } }) { mut v =>
+        card_back(mut v, CARD_W, height, s.focused, index)
+        v.col("lines", ui.Box { h: .Fill, pad: ui.Insets.xy(22.0, PAD) }) { mut v =>
+            v.row("head", ui.Box { h: .Fixed { pt: HEAD }, align: .Center }) { mut v =>
+                v.text("title", title, v.style(ui.Style { color: .Some(rgb(0xE8707F)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) }))
+                v.describe_heading()
+            }
+            body(mut v)
         }
-        body(mut v)
     }
 }
 
@@ -69,7 +72,7 @@ fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
             v.space()
             let at = v.spring("knob", if on { 1.0 } else { 0.0 }, motion.SNAP)
             let track = v.style(ui.Style {
-                corners: .Capsule, bg: .Some(ui.Color.mix_srgb(rgb(0x1A0A12), rgb(0xCB1228), at)), border_w: 1.5, border: .Some(rgb(0x6B3049)), focus_for: owner
+                corners: .Capsule, bg: .Some(ui.Color.mix_srgb(rgb(0x1A0A12), rgb(0xB31226), at)), border_w: 1.5, border: .Some(rgb(0x7B4553)), focus_for: owner
                 pad: ui.Insets { left: 4.0 + 18.0 * at, top: 4.0, right: 0.0, bottom: 4.0 }
             })
             v.row("track", ui.Box { w: .Fixed { pt: 42.0 }, h: .Fixed { pt: 24.0 }, style: track }) { mut v =>
@@ -86,7 +89,14 @@ fn overlay_index(o: dictula.core.Overlay) -> u64 { match o { .Words => 0, .Voice
 fn language_index(l: dictula.core.Language) -> u64 { match l { .English => 0, .Russian => 1, .Ukrainian => 2 } }
 
 pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
-    let root = v.style(ui.Style { bg: .Some(rgb(0x14080F).with_alpha(0.9)), pad: ui.Insets { left: EDGE, top: EDGE, right: EDGE + 6.0, bottom: EDGE } })
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        wallpaper(mut v, s.art, s.win_w, s.win_h, s.win_h > SETTINGS_H - 4.0)
+        settings_page(s, mut v)
+    }
+}
+
+fn settings_page(s: State, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: EDGE, right: EDGE + 6.0, bottom: BOTTOM } })
     v.scroll("root", ui.Box { h: .Fill, style: root }) { mut v =>
         let mouths: Vec<f32> = []
         let height = HEADER
@@ -104,54 +114,48 @@ pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
 fn page(s: State, mut v: ui.View<Msg>) {
     let st = s.settings
     v.row("header", ui.Box { h: .Fixed { pt: HEADER }, align: .Start, gap: 16.0 }) { mut v =>
-        crest(mut v, s.crest)
+        crest(mut v, s.art.crest)
         v.row("words", ui.Box { h: .Fixed { pt: CREST - 14.0 }, align: .Center }) { mut v =>
             v.col("names", ui.Box { gap: 2.0 }) { mut v =>
                 v.text("name", "Count Dictula", v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(23.0, ui.FACE_BOLD) }))
                 v.text("slogan", "Offline voice typing, written in Blood", v.style(ui.Style { color: .Some(muted()) }))
             }
             v.space()
-            v.text("status", status(s), v.style(ui.Style { color: .Some(if s.phase == .Broken { rgb(0xFF6B78) } else { muted() }) }))
+            v.text("status", status(s), v.style(ui.Style { color: .Some(if s.phase == .Broken { rgb(0xFF6B78) } else { muted() }), pad: ui.Insets { left: 0.0, top: 34.0, right: 34.0, bottom: 0.0 } }))
         }
     }
     let body = v.style(ui.Style { pad: ui.Insets { left: TUBE_W - 3.0, top: HEADER, right: 0.0, bottom: 0.0 } })
     v.col("sections", ui.Box { h: .Fill, gap: GAP, style: body }) { mut v =>
-        section(mut v, "wake", "WAKE THE COUNT", SECTIONS[0]) { mut v =>
+        section(mut v, s, 0, "WAKE THE COUNT") { mut v =>
             line(mut v, "press", "Press, talk, press again", "") { mut v =>
-                ui.kit.button(mut v, "record", if s.recording { "Press the keys..." } else { s.shortcut }, ui.kit.ButtonStyle { kind: if s.recording { .Primary } else { .Secondary }, radius: 8.0 }, .Dark, .Record)
+                shortcut_key(mut v, s.shortcut, s.recording)
             }
             line(mut v, "hold", "Hold and talk", "") { mut v =>
-                v.col("pick", ui.Box { w: .Fixed { pt: 190.0 } }) { mut v =>
-                    ui.kit.select(mut v, "hold", "", HOLD_LABELS, .Some(hold_index(st.hold)), s.menu == .Hold, .Dark, .Open(.Hold)) { i => .Hold(i) }
-                }
+                pick_list(mut v, "hold", HOLD_LABELS, .Some(hold_index(st.hold)), s.menu == .Hold, 190.0, .Open(.Hold)) { i => .Hold(i) }
             }
             line(mut v, "mouse", "Mouse button", "click twice, or hold") { mut v =>
-                v.col("pick", ui.Box { w: .Fixed { pt: 190.0 } }) { mut v =>
-                    ui.kit.select(mut v, "mouse", "", MOUSE_LABELS, .Some(mouse_index(st.mouse)), s.menu == .Mouse, .Dark, .Open(.Mouse)) { i => .Mouse(i) }
-                }
+                pick_list(mut v, "mouse", MOUSE_LABELS, .Some(mouse_index(st.mouse)), s.menu == .Mouse, 190.0, .Open(.Mouse)) { i => .Mouse(i) }
             }
         }
-        section(mut v, "ears", "EARS", SECTIONS[1]) { mut v =>
+        section(mut v, s, 1, "EARS") { mut v =>
             line(mut v, "mic", "Microphone", "") { mut v =>
-                v.col("pick", ui.Box { w: .Fixed { pt: 330.0 } }) { mut v =>
-                    ui.kit.select(mut v, "mic", "Not connected", s.mic_names, s.mic_at, s.menu == .Mic, .Dark, .Open(.Mic)) { i => .Mic(i) }
-                }
+                pick_list(mut v, "mic", s.mic_names, s.mic_at, s.menu == .Mic, 330.0, .Open(.Mic)) { i => .Mic(i) }
             }
             line(mut v, "language", "I speak", "") { mut v =>
-                ui.kit.segments(mut v, "language", LANGUAGE_LABELS, language_index(st.language), 300.0, .Dark) { i => .Language(i) }
+                choices(mut v, "language", LANGUAGE_LABELS, language_index(st.language), 300.0) { i => .Language(i) }
             }
         }
-        section(mut v, "fangs", "WRITING", SECTIONS[2]) { mut v =>
+        section(mut v, s, 2, "WRITING") { mut v =>
             toggle(mut v, "paste", "Type into the window I am in", st.paste, .Paste)
             toggle(mut v, "keep", "Leave the text on the clipboard", st.keep, .Keep)
             line(mut v, "overlay", "While I talk, show", "") { mut v =>
-                ui.kit.segments(mut v, "overlay", OVERLAY_LABELS, overlay_index(st.overlay), 300.0, .Dark) { i => .Overlay(i) }
+                choices(mut v, "overlay", OVERLAY_LABELS, overlay_index(st.overlay), 300.0) { i => .Overlay(i) }
             }
             line(mut v, "words", "My words", "") { mut v =>
-                v.field("words", "Names and terms, separated by commas", st.words, ui.FieldSpec { w: .Fixed { pt: 360.0 }, h: .Fixed { pt: 30.0 } }) { move text => .Words(text) }
+                v.field("words", "Names and terms, separated by commas", st.words, ui.FieldSpec { w: .Fixed { pt: 360.0 }, h: .Fixed { pt: 32.0 }, style: v.style(ui.Style { radius: RADIUS, bg: .Some(hollow()), border_w: 1.0, border: .Some(rim()), pad: ui.Insets.xy(11.0, 6.0) }) }) { move text => .Words(text) }
             }
         }
-        section(mut v, "crypt", "THE CRYPT", SECTIONS[3]) { mut v =>
+        section(mut v, s, 3, "THE CRYPT") { mut v =>
             line(mut v, "volume", "Sounds", if st.volume == 0 { "off" } else { "${st.volume}%" }) { mut v =>
                 blood_slider(mut v, "volume", "Volume of the sounds", st.volume, 300.0, s.focused) { p => .Volume(p) }
             }

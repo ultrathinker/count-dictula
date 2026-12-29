@@ -34,13 +34,10 @@ fn now_ms() -> u64 { std.perf.now_ns() / 1_000_000 }
 struct Recording {
     session: Option<Session> = .None
     heard: dictula.core.Transcript = dictula.core.Transcript {}
-    /// The loudest moment, to tell a silent microphone from a silent person.
-    loudest_db: f32 = -120.0
 }
 
 fn Recording.take(mut r: Recording, board: std.sync.Shared<std.sync.Mutex<Board>>, pcm: [f32]) needs { Host, Speech } {
     let .Some(session) = r.session else { return }
-    r.loudest_db = std.num.max(r.loudest_db, dictula.core.decibels(dictula.core.mean_square(pcm)))
     r.heard.hear(events(Speech.push(session, pcm)))
     let text = r.heard.text()
     board.with_mutex { mut b => b.text = text.clone() }
@@ -55,6 +52,8 @@ fn Recording.close(mut r: Recording) needs { Speech } {
 /// Recognizes the rest of the recording and writes the text where the user is typing. With `send`
 /// it presses Enter after that, which sends the message in a chat.
 fn finish(mut r: Recording, send: bool, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) needs { Host, Speech } {
+    // From here on the overlay stays only if there are words to finish.
+    set_phase(board, .Writing)
     // People let go of the key on the last syllable, so listen a moment longer.
     let until = now_ms() + 180
     while now_ms() < until {
@@ -68,12 +67,10 @@ fn finish(mut r: Recording, send: bool, board: std.sync.Shared<std.sync.Mutex<Bo
         r.take(board, pcm.view_of()[0..n.to_u64()])
     }
     Host.mic_close()
-    set_phase(board, .Writing)
     if r.session is .Some(session) { r.heard.hear(events(Speech.finish(session))) }
     let text = r.heard.text()
     if text.trim().is_empty() {
         Host.play(dictula.core.Cue.Nothing.samples(settings.volume), dictula.core.RATE)
-        notify(board, if r.loudest_db < dictula.core.SILENCE_DB { "The microphone is silent. Is it the right one?" } else { "No words heard" })
     } else {
         let cue = if send { dictula.core.Cue.Send } else { dictula.core.Cue.Stop }
         Host.play(cue.samples(settings.volume), dictula.core.RATE)

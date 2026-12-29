@@ -37,8 +37,9 @@ enum { DICTULA_TRAY_IDLE = 0, DICTULA_TRAY_LISTENING = 1, DICTULA_TRAY_BUSY = 2 
 /* Shortcut modifiers, in the upper half of a packed shortcut (the lower half is a virtual key). */
 enum { DICTULA_MOD_CTRL = 1, DICTULA_MOD_SHIFT = 2, DICTULA_MOD_ALT = 4, DICTULA_MOD_WIN = 8 };
 
-/* 0: started. 1: another copy is running and was asked to show its settings. 2: failed. */
-int32_t dictula_host_start(void);
+/* 0: started. 1: another copy is running and was asked to show its settings. 2: failed.
+ * separate: run beside other copies, as a trial with settings of its own does. */
+int32_t dictula_host_start(int32_t separate);
 void dictula_host_stop(void);
 
 /* Next event, or NONE after timeout_ms. */
@@ -102,6 +103,10 @@ uint64_t dictula_overlay_anchor(void);
 uint32_t dictula_screen_height(void);
 /* The crest, `size` pixels square: straight-alpha RGBA. Returns the bytes written, or 0. */
 size_t dictula_crest(uint8_t *rgba, size_t cap, uint32_t size);
+/* An ornament in one colour (0xRRGGBB), straight-alpha RGBA. flip: 1 left to right, 2 upside down.
+ * Returns the bytes written, or 0. */
+enum { DICTULA_DAMASK = 0, DICTULA_CORNER = 1 };
+size_t dictula_ornament(uint8_t *rgba, size_t cap, uint32_t which, uint32_t color, uint32_t flip, uint32_t width, uint32_t height);
 /* Address of a function that returns monotonic seconds, for the recognizer to pace itself with. */
 uint64_t dictula_clock_function(void);
 
