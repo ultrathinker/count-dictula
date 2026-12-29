@@ -11,6 +11,8 @@ pub const SMALL_H: f32 = 40.0
 pub const NOTICE_W: f32 = 430.0
 
 const EDGE: f32 = 16.0
+/// The buttons of a Mac window lie over its top left corner, so there the page begins below them.
+const BUTTONS: f32 = 20.0
 /// Room for the ornament under the last card.
 const BOTTOM: f32 = 42.0
 const HEADER: f32 = CREST + 10.0
@@ -99,15 +101,19 @@ fn hold_label(key: dictula.core.HoldKey, mac: bool) -> str {
 fn mouse_index(b: dictula.core.MouseButton) -> u64 { match b { .Off => 0, .Back => 1, .Forward => 2, .Middle => 3 } }
 fn overlay_index(o: dictula.core.Overlay) -> u64 { match o { .Words => 0, .Voice => 1, .Off => 2 } }
 
+/// Room above the page, and how tall the settings window is with it.
+fn above(mac: bool) -> f32 { if mac { BUTTONS } else { 0.0 } }
+pub fn settings_h(mac: bool) -> f32 { SETTINGS_H + above(mac) }
+
 pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
-        wallpaper(mut v, s.art, s.win_w, s.win_h, s.win_h > SETTINGS_H - 4.0)
+        wallpaper(mut v, s.art, s.win_w, s.win_h, s.win_h > settings_h(s.mac) - 4.0)
         settings_page(s, mut v)
     }
 }
 
 fn settings_page(s: State, mut v: ui.View<Msg>) {
-    let root = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: EDGE, right: EDGE + 6.0, bottom: BOTTOM } })
+    let root = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: EDGE + above(s.mac), right: EDGE + 6.0, bottom: BOTTOM } })
     v.scroll("root", ui.Box { h: .Fill, style: root }) { mut v =>
         let mouths: Vec<f32> = []
         let height = HEADER

@@ -221,7 +221,7 @@ fn open_settings(mut s: State, folders: Folders) needs { Host, std.sys.Fs } {
         if s.mics[i].id == s.settings.microphone { s.mic_at = .Some(i) }
     }
     s.autostart = Host.autostart_get() != 0
-    s.window_h = std.num.min(SETTINGS_H, Host.screen_height().to_f32() - 48.0)
+    s.window_h = std.num.min(settings_h(s.mac), Host.screen_height().to_f32() - 48.0)
     s.shortcut = shortcut_name(s.settings.shortcut)
 }
 
