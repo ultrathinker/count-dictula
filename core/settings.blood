@@ -1,0 +1,73 @@
+/// What the user can change, and the file it is kept in.
+namespace dictula.core
+
+@derive(std.Json, Copy, Eq, Show)
+pub enum Language { English, Russian, Ukrainian }
+
+/// The recognizer's name for `language`.
+pub fn Language.code(language: Language) -> str {
+    match language { .English => "en", .Russian => "ru", .Ukrainian => "uk" }
+}
+
+@derive(std.Json, Copy, Eq, Show)
+pub enum HoldKey { Off, RightCtrl, RightAlt, CapsLock, Menu }
+
+/// The Windows virtual key, or 0.
+pub fn HoldKey.code(key: HoldKey) -> u32 {
+    match key { .Off => 0, .RightCtrl => 0xA3, .RightAlt => 0xA5, .CapsLock => 0x14, .Menu => 0x5D }
+}
+
+@derive(std.Json, Copy, Eq, Show)
+pub enum MouseButton { Off, Back, Forward, Middle }
+
+/// The Windows virtual key, or 0.
+pub fn MouseButton.code(button: MouseButton) -> u32 {
+    match button { .Off => 0, .Back => 5, .Forward => 6, .Middle => 4 }
+}
+
+const CTRL_ALT_SPACE: u32 = 0x50020
+
+@derive(std.Json, Eq, Show)
+pub struct Settings {
+    /// Press to start, press again to stop. Modifiers in the upper half, a virtual key in the lower.
+    pub shortcut: u32 = CTRL_ALT_SPACE
+    /// Listen while this key is down.
+    pub hold: HoldKey = .RightCtrl
+    /// Click to start and again to stop, or hold it and talk.
+    pub mouse: MouseButton = .Off
+    /// Empty for the microphone Windows uses by default.
+    pub microphone: str = ""
+    pub language: Language = .English
+    /// Volume of the start and stop sounds, 0 to 100.
+    pub volume: u32 = 30
+    /// Type the text into the active window.
+    pub paste: bool = true
+    /// Leave the text on the clipboard.
+    pub keep: bool = false
+    /// Show the words on screen while listening.
+    pub live: bool = true
+    /// Names and terms to listen for, separated by commas.
+    pub words: str = ""
+}
+
+/// Settings from JSON. Anything missing gets its default, and so does everything if the text is damaged.
+pub fn Settings.parse(text: str) -> Settings {
+    let s = std.json.decode<Settings>(text) ?? Settings {}
+    if s.volume > 100 { s.volume = 100 }
+    if s.shortcut == 0 { s.shortcut = CTRL_ALT_SPACE }
+    s
+}
+
+pub fn Settings.to_text(s: Settings) -> str {
+    std.json.format_pretty(std.json.encode(s)) ?? "{}"
+}
+
+/// The words to listen for, without blanks.
+pub fn Settings.word_list(s: Settings) -> Vec<str> {
+    let words: Vec<str> = []
+    for part in s.words.split(",") {
+        let word = part.trim()
+        if !word.is_empty() { words.push(word) }
+    }
+    words
+}

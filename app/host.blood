@@ -1,0 +1,65 @@
+/// The operating system, as the rest of the program sees it. `native/host.h` documents each call.
+namespace dictula
+
+pub const UI_SETTINGS: u32 = 1
+pub const UI_QUIT: u32 = 2
+pub const UI_SHORTCUT: u32 = 3
+
+pub const TRAY_IDLE: u32 = 0
+pub const TRAY_LISTENING: u32 = 1
+pub const TRAY_BUSY: u32 = 2
+
+pub shareable extern service Host {
+    fn start() -> i32 = "dictula_host_start"
+    fn stop() -> () = "dictula_host_stop"
+    fn event_wait(timeout_ms: u32) -> u32 = "dictula_event_wait"
+    fn event_wake() -> () = "dictula_event_wake"
+    fn ui_event() -> u32 = "dictula_ui_event"
+    fn ui_wake() -> () = "dictula_ui_wake"
+    fn keys_set(shortcut: u32, hold_key: u32, mouse_button: u32) -> () = "dictula_keys_set"
+    fn shortcut_record(on: i32) -> () = "dictula_shortcut_record"
+    fn shortcut_recorded() -> u32 = "dictula_shortcut_recorded"
+    fn shortcut_name(packed: u32, mut out: [u8]) -> u64 = "dictula_shortcut_name"
+    fn cancel_key(on: i32) -> () = "dictula_cancel_key"
+    fn mic_refresh() -> u32 = "dictula_mic_refresh"
+    fn mic_name(index: u32, mut out: [u8]) -> u64 = "dictula_mic_name"
+    fn mic_id(index: u32, mut out: [u8]) -> u64 = "dictula_mic_id"
+    fn mic_open(id: [u8]) -> i32 = "dictula_mic_open"
+    fn mic_read(mut out: [f32], timeout_ms: u32) -> i64 = "dictula_mic_read"
+    fn mic_close() -> () = "dictula_mic_close"
+    fn play(samples: [i16], rate: u32) -> () = "dictula_play"
+    fn deliver(text: [u8], paste: i32, keep: i32) -> i32 = "dictula_deliver"
+    fn tray_state(state: u32) -> () = "dictula_tray_state"
+    fn autostart_get() -> i32 = "dictula_autostart_get"
+    fn autostart_set(on: i32) -> i32 = "dictula_autostart_set"
+    fn dir_app(mut out: [u8]) -> u64 = "dictula_dir_app"
+    fn dir_settings(mut out: [u8]) -> u64 = "dictula_dir_settings"
+    fn overlay_anchor() -> u64 = "dictula_overlay_anchor"
+    fn clock_function() -> u64 = "dictula_clock_function"
+}
+
+/// The text a host call wrote into `buf`, which reported `len` bytes.
+fn text_of(buf: [u8], len: u64) -> str {
+    std.text.from_utf8_slice(buf[0..std.num.min(len, buf.len())]) ?? ""
+}
+
+pub struct Mic { pub id: str, pub name: str }
+
+/// Microphones that are plugged in and enabled now.
+pub fn microphones() -> Vec<Mic> needs { Host } {
+    let mics: Vec<Mic> = []
+    let buf: [u8; 512] = [0; 512]
+    for i in 0..Host.mic_refresh().to_u64() {
+        let id = text_of(buf, Host.mic_id(i.to_u32(), mut buf))
+        let name = text_of(buf, Host.mic_name(i.to_u32(), mut buf))
+        if !id.is_empty() { mics.push(Mic { id, name }) }
+    }
+    mics
+}
+
+/// How a shortcut is written, such as `Ctrl + Alt + Space`.
+pub fn shortcut_name(packed: u32) -> str needs { Host } {
+    let buf: [u8; 256] = [0; 256]
+    let len = Host.shortcut_name(packed, mut buf)
+    text_of(buf, len)
+}

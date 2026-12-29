@@ -1,0 +1,85 @@
+/// When to listen. Three ways work side by side: press the shortcut to start and again to stop,
+/// hold a key and talk, or use a mouse button either way.
+namespace dictula.core
+
+/// What happened on the keyboard, numbered as in `app/native/host.h`.
+@derive(Copy, Eq, Show)
+pub enum Event { None, Toggle, HoldDown, HoldUp, HoldCombo, Cancel, MouseDown, MouseUp }
+
+pub fn Event.from_code(code: u32) -> Event {
+    match code {
+        1 => .Toggle
+        2 => .HoldDown
+        3 => .HoldUp
+        4 => .HoldCombo
+        5 => .Cancel
+        6 => .MouseDown
+        7 => .MouseUp
+        _ => .None
+    }
+}
+
+/// A hold shorter than this is a tap, or the start of a combination such as Ctrl+C.
+pub const HOLD_AFTER_MS: u64 = 250
+/// A mouse button released sooner was clicked, not held.
+pub const CLICK_MS: u64 = 350
+
+@derive(Copy, Eq, Show)
+pub enum Trigger {
+    Idle
+    /// The hold key is down, but it may still turn out to be a tap. The microphone is already on,
+    /// so the first word is not lost; nothing shows yet.
+    Waiting { since_ms: u64 }
+    /// Listening since the mouse button went down: until it comes up, or a click if that is soon.
+    Clicking { since_ms: u64 }
+    /// Listening until the hold key comes up.
+    Held
+    /// Listening until the shortcut is pressed again.
+    Toggled
+}
+
+/// What the caller has to do after an event.
+@derive(Copy, Eq, Show)
+pub enum Action {
+    None
+    /// Open the microphone, quietly.
+    Prepare
+    /// Show that we are listening, opening the microphone if it is not open yet.
+    Listen
+    /// Recognize what was said and write it.
+    Finish
+    /// Throw the recording away.
+    Drop
+}
+
+/// Whether the microphone is on.
+pub fn Trigger.is_open(t: Trigger) -> bool { t != .Idle }
+
+/// Moves `t` on. Call it with `.None` as time passes, too.
+pub fn Trigger.step(mut t: Trigger, event: Event, now_ms: u64) -> Action {
+    match (t, event) {
+        (.Idle, .Toggle) => { t = .Toggled; .Listen }
+        (.Idle, .HoldDown) => { t = .Waiting { since_ms: now_ms }; .Prepare }
+        (.Waiting { .. }, .HoldUp | .HoldCombo | .Cancel) => { t = .Idle; .Drop }
+        (.Waiting { .. }, .Toggle) => { t = .Toggled; .Listen }
+        (.Waiting { .. }, .MouseDown) => { t = .Clicking { since_ms: now_ms }; .Listen }
+        (.Waiting { since_ms }, _) => {
+            if now_ms < since_ms + HOLD_AFTER_MS { return .None }
+            t = .Held
+            .Listen
+        }
+        (.Idle, .MouseDown) => { t = .Clicking { since_ms: now_ms }; .Listen }
+        (.Clicking { since_ms }, .MouseUp) => {
+            if now_ms < since_ms + CLICK_MS { t = .Toggled; return .None }
+            t = .Idle
+            .Finish
+        }
+        (.Clicking { .. }, .Toggle) => { t = .Idle; .Finish }
+        (.Clicking { .. }, .Cancel) => { t = .Idle; .Drop }
+        (.Toggled, .MouseDown) => { t = .Idle; .Finish }
+        (.Held, .HoldUp) => { t = .Idle; .Finish }
+        (.Toggled, .Toggle) => { t = .Idle; .Finish }
+        (.Held | .Toggled, .Cancel) => { t = .Idle; .Drop }
+        _ => .None
+    }
+}

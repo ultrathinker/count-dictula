@@ -1,0 +1,90 @@
+/* What Count Dictula needs from the operating system and Blood's libraries do not offer yet:
+ * a tray icon, a global shortcut, the microphone, short sounds, the clipboard and pasting.
+ *
+ * Decisions (when to listen, what to paste, what to show) are made in Blood. This layer only
+ * reports events and carries out requests. Text is UTF-8 and never NUL-terminated: every string
+ * travels with its length, and functions that fill a buffer return how many bytes they wrote. */
+#ifndef COUNT_DICTULA_HOST_H
+#define COUNT_DICTULA_HOST_H
+#include <stddef.h>
+#include <stdint.h>
+
+/* Events for the recognition loop. */
+enum {
+    DICTULA_EV_NONE = 0,
+    DICTULA_EV_TOGGLE = 1,     /* the shortcut was pressed, or "Start / stop" chosen in the tray */
+    DICTULA_EV_HOLD_DOWN = 2,  /* the hold key went down on its own */
+    DICTULA_EV_HOLD_UP = 3,    /* and came up again */
+    DICTULA_EV_HOLD_COMBO = 4, /* another key was pressed meanwhile, as in Ctrl+C */
+    DICTULA_EV_CANCEL = 5,     /* Escape while listening */
+    DICTULA_EV_MOUSE_DOWN = 6, /* the mouse button chosen for listening */
+    DICTULA_EV_MOUSE_UP = 7,
+    DICTULA_EV_WAKE = 8        /* settings changed, or the app is closing */
+};
+
+/* Events for the windows. */
+enum {
+    DICTULA_UI_NONE = 0,
+    DICTULA_UI_SETTINGS = 1,
+    DICTULA_UI_QUIT = 2,
+    DICTULA_UI_SHORTCUT = 3 /* a new shortcut was recorded */
+};
+
+/* Tray pictures. */
+enum { DICTULA_TRAY_IDLE = 0, DICTULA_TRAY_LISTENING = 1, DICTULA_TRAY_BUSY = 2 };
+
+/* Shortcut modifiers, in the upper half of a packed shortcut (the lower half is a virtual key). */
+enum { DICTULA_MOD_CTRL = 1, DICTULA_MOD_SHIFT = 2, DICTULA_MOD_ALT = 4, DICTULA_MOD_WIN = 8 };
+
+/* 0: started. 1: another copy is running and was asked to show its settings. 2: failed. */
+int32_t dictula_host_start(void);
+void dictula_host_stop(void);
+
+/* Next event, or NONE after timeout_ms. */
+uint32_t dictula_event_wait(uint32_t timeout_ms);
+void dictula_event_wake(void);
+uint32_t dictula_ui_event(void);
+/* Makes the window loop run now instead of at its next timer. */
+void dictula_ui_wake(void);
+
+/* The shortcut starts and stops listening. The hold key, a virtual key or 0, listens while it is
+ * down. Ctrl and Alt keep their usual work as a hold key; other keys do nothing else meanwhile.
+ * The mouse button is VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2 or 0, and does nothing else either. */
+void dictula_keys_set(uint32_t shortcut, uint32_t hold_key, uint32_t mouse_button);
+/* While on, the next key combination is recorded instead of acted on. */
+void dictula_shortcut_record(int32_t on);
+uint32_t dictula_shortcut_recorded(void);
+size_t dictula_shortcut_name(uint32_t packed, uint8_t *out, size_t cap);
+/* Escape is swallowed and reported as CANCEL only while this is on. */
+void dictula_cancel_key(int32_t on);
+
+/* Microphones. The list is a snapshot taken by dictula_mic_refresh. */
+uint32_t dictula_mic_refresh(void);
+size_t dictula_mic_name(uint32_t index, uint8_t *out, size_t cap);
+size_t dictula_mic_id(uint32_t index, uint8_t *out, size_t cap);
+/* An empty id means the Windows default. 0 on success, otherwise the HRESULT. */
+int32_t dictula_mic_open(const uint8_t *id, size_t id_len);
+/* 16 kHz mono samples; 0 when nothing arrived within timeout_ms, -1 when the device is gone. */
+int64_t dictula_mic_read(float *out, size_t cap, uint32_t timeout_ms);
+void dictula_mic_close(void);
+
+/* Plays 16-bit mono samples in the background. */
+void dictula_play(const int16_t *samples, size_t count, uint32_t rate);
+
+/* Puts text on the clipboard and, if paste is set, sends Ctrl+V. Unless keep is set, the text that
+ * was on the clipboard before comes back afterwards. 0 on success. */
+int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t paste, int32_t keep);
+
+void dictula_tray_state(uint32_t state);
+int32_t dictula_autostart_get(void);
+int32_t dictula_autostart_set(int32_t on);
+
+/* Folders, with a trailing backslash: the program's own, and the user's settings (created). */
+size_t dictula_dir_app(uint8_t *out, size_t cap);
+size_t dictula_dir_settings(uint8_t *out, size_t cap);
+/* Centre-bottom of the monitor in use, in 1/96 inch units: x in the upper half, y in the lower. */
+uint64_t dictula_overlay_anchor(void);
+/* Address of a function that returns monotonic seconds, for the recognizer to pace itself with. */
+uint64_t dictula_clock_function(void);
+
+#endif

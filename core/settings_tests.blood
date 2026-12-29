@@ -1,0 +1,25 @@
+namespace dictula.core
+
+test "settings survive a round trip" {
+    let s = Settings { shortcut: 0x20041, hold: .CapsLock, mouse: .Forward, microphone: "mic {1}", language: .Ukrainian, volume: 55, words: "Blood, Dictula" }
+    assert Settings.parse(s.to_text()) == s
+}
+
+test "missing and unknown settings fall back to defaults" {
+    let s = Settings.parse(r#"{"hold": "Menu", "from_the_future": [1, 2]}"#)
+    assert s.hold == .Menu && s.paste && s.language == .English
+}
+
+test "damaged settings become the defaults" {
+    assert Settings.parse("{ not json") == Settings {}
+}
+
+test "impossible values are repaired" {
+    let s = Settings.parse(r#"{"volume": 900, "shortcut": 0}"#)
+    assert s.volume == 100 && s.shortcut == Settings {}.shortcut
+}
+
+test "the word list skips blanks" {
+    let s = Settings { words: " uno, , dos ,tres," }
+    assert s.word_list() == ["uno", "dos", "tres"]
+}

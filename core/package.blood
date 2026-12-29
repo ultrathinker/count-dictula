@@ -1,0 +1,2 @@
+/// The part of Count Dictula that needs no window, microphone or operating system.
+Package { name: "dictula.core", caps: [] }

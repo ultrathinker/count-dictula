@@ -1,0 +1,827 @@
+/* Windows implementation of host.h: Win32 for the tray, shortcut and clipboard, WASAPI for sound in. */
+#define COBJMACROS
+#include "host.h"
+
+#include <windows.h>
+
+#include <audioclient.h>
+#include <mmdeviceapi.h>
+#include <mmsystem.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+static const GUID DICTULA_CLSID_MMDeviceEnumerator = {0xBCDE0395, 0xE52F, 0x467C, {0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E}};
+static const GUID DICTULA_IID_IMMDeviceEnumerator = {0xA95664D2, 0x9614, 0x4F35, {0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}};
+static const GUID DICTULA_IID_IAudioClient = {0x1CB9AD4C, 0xDBFA, 0x4C32, {0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2}};
+static const GUID DICTULA_IID_IAudioCaptureClient = {0xC8ADBD64, 0xE71E, 0x48A0, {0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17}};
+static const GUID DICTULA_FOLDERID_RoamingAppData = {0x3EB685DB, 0x65F9, 0x4CF6, {0xA0, 0x3A, 0xE3, 0xEF, 0x65, 0x72, 0x9F, 0x3D}};
+static const PROPERTYKEY DICTULA_PKEY_FriendlyName = {{0xA45C254E, 0xDF1C, 0x4EFD, {0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0}}, 14};
+
+#define APP_NAME L"Count Dictula"
+#define HOST_CLASS L"CountDictulaHost"
+#define RUN_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+
+enum { WM_TRAY = WM_APP + 1, WM_TRAY_STATE = WM_APP + 2, WM_SHOW_SETTINGS = WM_APP + 3, WM_MOUSE_HOOK = WM_APP + 4 };
+enum { MENU_TOGGLE = 1, MENU_SETTINGS = 2, MENU_QUIT = 3 };
+
+/* Marks the keys we send ourselves, so the keyboard hook leaves them alone. */
+#define OWN_INPUT ((ULONG_PTR)0xD1C701A)
+
+/* ---- small queues ------------------------------------------------------------------------- */
+
+#define QUEUE 64u
+typedef struct {
+    CRITICAL_SECTION lock;
+    uint32_t items[QUEUE];
+    uint32_t head, count;
+} Queue;
+
+static Queue g_events, g_ui_events;
+static HANDLE g_event_ready;
+static DWORD g_ui_thread, g_host_thread;
+static HANDLE g_host_handle, g_single;
+static HWND g_host_window;
+static volatile LONG g_tray_state;
+
+static void queue_push(Queue *q, uint32_t item) {
+    EnterCriticalSection(&q->lock);
+    if (q->count < QUEUE) q->items[(q->head + q->count++) % QUEUE] = item;
+    LeaveCriticalSection(&q->lock);
+}
+
+static uint32_t queue_pop(Queue *q) {
+    uint32_t item = 0;
+    EnterCriticalSection(&q->lock);
+    if (q->count > 0) {
+        item = q->items[q->head];
+        q->head = (q->head + 1u) % QUEUE;
+        q->count--;
+    }
+    LeaveCriticalSection(&q->lock);
+    return item;
+}
+
+static void send_event(uint32_t event) {
+    queue_push(&g_events, event);
+    SetEvent(g_event_ready);
+}
+
+void dictula_ui_wake(void) {
+    if (g_ui_thread) PostThreadMessageW(g_ui_thread, WM_NULL, 0, 0);
+}
+
+static void send_ui_event(uint32_t event) {
+    queue_push(&g_ui_events, event);
+    dictula_ui_wake();
+}
+
+void dictula_event_wake(void) { send_event(DICTULA_EV_WAKE); }
+uint32_t dictula_ui_event(void) { return queue_pop(&g_ui_events); }
+
+uint32_t dictula_event_wait(uint32_t timeout_ms) {
+    uint32_t event = queue_pop(&g_events);
+    if (event != DICTULA_EV_NONE || timeout_ms == 0) return event;
+    WaitForSingleObject(g_event_ready, timeout_ms);
+    return queue_pop(&g_events);
+}
+
+/* ---- text --------------------------------------------------------------------------------- */
+
+static size_t to_utf8(const wchar_t *text, uint8_t *out, size_t cap) {
+    int need = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL);
+    if (need <= 1 || cap > INT32_MAX) return 0;
+    char *copy = malloc((size_t)need);
+    if (!copy) return 0;
+    WideCharToMultiByte(CP_UTF8, 0, text, -1, copy, need, NULL, NULL);
+    size_t len = (size_t)need - 1u;
+    if (len > cap) {
+        len = cap;
+        while (len > 0 && ((uint8_t)copy[len] & 0xC0u) == 0x80u) len--; /* never split a character */
+    }
+    memcpy(out, copy, len);
+    free(copy);
+    return len;
+}
+
+/* NUL-terminated copy; the caller frees it. */
+static wchar_t *to_wide(const uint8_t *text, size_t len) {
+    if (len > INT32_MAX - 1) return NULL;
+    int need = len ? MultiByteToWideChar(CP_UTF8, 0, (const char *)text, (int)len, NULL, 0) : 0;
+    wchar_t *out = calloc((size_t)need + 1u, sizeof *out);
+    if (out && need) MultiByteToWideChar(CP_UTF8, 0, (const char *)text, (int)len, out, need);
+    return out;
+}
+
+/* ---- shortcut ----------------------------------------------------------------------------- */
+
+static volatile LONG g_shortcut, g_hold_key, g_recording, g_recorded, g_cancel_on;
+static bool g_shortcut_down, g_escape_down, g_hold_down, g_hold_sent;
+static HHOOK g_hook, g_mouse_hook;
+static volatile LONG g_mouse_button;
+static bool g_mouse_down;
+
+static bool key_down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+static uint32_t modifiers_now(void) {
+    uint32_t mods = 0;
+    if (key_down(VK_CONTROL)) mods |= DICTULA_MOD_CTRL;
+    if (key_down(VK_SHIFT)) mods |= DICTULA_MOD_SHIFT;
+    if (key_down(VK_MENU)) mods |= DICTULA_MOD_ALT;
+    if (key_down(VK_LWIN) || key_down(VK_RWIN)) mods |= DICTULA_MOD_WIN;
+    return mods;
+}
+
+static bool is_modifier(DWORD vk) {
+    switch (vk) {
+        case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL:
+        case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT:
+        case VK_MENU: case VK_LMENU: case VK_RMENU:
+        case VK_LWIN: case VK_RWIN:
+            return true;
+        default:
+            return false;
+    }
+}
+
+/* Keys that type something need a modifier, or the shortcut would eat ordinary typing. */
+static bool works_alone(DWORD vk) {
+    return (vk >= VK_F1 && vk <= VK_F24) || vk == VK_PAUSE || vk == VK_SCROLL || vk == VK_INSERT ||
+           vk == VK_APPS || (vk >= VK_BROWSER_BACK && vk <= VK_LAUNCH_APP2);
+}
+
+/* A window opens its menu when Alt is pressed and released alone; an unused key in between stops that. */
+static void tap_nothing(void) {
+    INPUT keys[2] = {{.type = INPUT_KEYBOARD}, {.type = INPUT_KEYBOARD}};
+    for (int i = 0; i < 2; i++) {
+        keys[i].ki.wVk = 0xE8; /* unassigned */
+        keys[i].ki.dwFlags = i ? KEYEVENTF_KEYUP : 0;
+        keys[i].ki.dwExtraInfo = OWN_INPUT;
+    }
+    SendInput(2, keys, sizeof *keys);
+}
+
+static LRESULT CALLBACK on_key(int code, WPARAM wp, LPARAM lp) {
+    if (code != HC_ACTION) return CallNextHookEx(g_hook, code, wp, lp);
+    const KBDLLHOOKSTRUCT *key = (const KBDLLHOOKSTRUCT *)lp;
+    if (key->dwExtraInfo == OWN_INPUT) return CallNextHookEx(g_hook, code, wp, lp);
+    bool down = wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN;
+    DWORD vk = key->vkCode;
+
+    if (g_recording) {
+        if (is_modifier(vk)) return CallNextHookEx(g_hook, code, wp, lp);
+        if (down) {
+            uint32_t mods = modifiers_now();
+            if (vk == VK_ESCAPE && mods == 0) {
+                InterlockedExchange(&g_recorded, 0);
+            } else if (mods == 0 && !works_alone(vk)) {
+                return 1;
+            } else {
+                InterlockedExchange(&g_recorded, (LONG)(mods << 16 | (vk & 0xFFFFu)));
+            }
+            InterlockedExchange(&g_recording, 0);
+            g_shortcut_down = true; /* its release belongs to the recording, not to dictation */
+            send_ui_event(DICTULA_UI_SHORTCUT);
+        }
+        return 1;
+    }
+
+    DWORD hold = (DWORD)g_hold_key;
+    if (hold != 0 && vk == hold) {
+        if (down && !g_hold_down) {
+            g_hold_down = true;
+            g_hold_sent = modifiers_now() == 0; /* the key's own state is not counted yet */
+            if (g_hold_sent) send_event(DICTULA_EV_HOLD_DOWN);
+        } else if (!down && g_hold_down) {
+            g_hold_down = false;
+            if (g_hold_sent) send_event(DICTULA_EV_HOLD_UP);
+            if (g_hold_sent && vk == VK_RMENU) tap_nothing();
+            g_hold_sent = false;
+        }
+        return is_modifier(vk) ? CallNextHookEx(g_hook, code, wp, lp) : 1;
+    }
+    if (down && g_hold_sent && !is_modifier(vk) && vk != VK_ESCAPE) send_event(DICTULA_EV_HOLD_COMBO);
+
+    uint32_t shortcut = (uint32_t)g_shortcut;
+    if (shortcut != 0 && vk == (shortcut & 0xFFFFu)) {
+        if (!down && g_shortcut_down) {
+            g_shortcut_down = false;
+            return 1;
+        }
+        if (down && g_shortcut_down) return 1; /* auto-repeat */
+        if (down && modifiers_now() == shortcut >> 16) {
+            g_shortcut_down = true;
+            send_event(DICTULA_EV_TOGGLE);
+            return 1;
+        }
+    }
+    if (vk == VK_ESCAPE && (g_cancel_on || g_escape_down)) {
+        if (down && !g_escape_down) send_event(DICTULA_EV_CANCEL);
+        g_escape_down = down;
+        return 1;
+    }
+    return CallNextHookEx(g_hook, code, wp, lp);
+}
+
+static LRESULT CALLBACK on_mouse(int code, WPARAM wp, LPARAM lp) {
+    if (code != HC_ACTION || wp == WM_MOUSEMOVE) return CallNextHookEx(g_mouse_hook, code, wp, lp);
+    bool down = wp == WM_XBUTTONDOWN || wp == WM_MBUTTONDOWN;
+    bool up = wp == WM_XBUTTONUP || wp == WM_MBUTTONUP;
+    if (down || up) {
+        LONG button = VK_MBUTTON;
+        if (wp == WM_XBUTTONDOWN || wp == WM_XBUTTONUP) {
+            button = HIWORD(((const MSLLHOOKSTRUCT *)lp)->mouseData) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2;
+        }
+        if (button == g_mouse_button && (down || g_mouse_down)) {
+            g_mouse_down = down;
+            send_event(down ? DICTULA_EV_MOUSE_DOWN : DICTULA_EV_MOUSE_UP);
+            return 1;
+        }
+    }
+    return CallNextHookEx(g_mouse_hook, code, wp, lp);
+}
+
+/* On the host thread. Watching the mouse costs a little on every movement, so only when needed. */
+static void mouse_hook_update(void) {
+    if (g_mouse_button && !g_mouse_hook) {
+        g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, on_mouse, GetModuleHandleW(NULL), 0);
+    } else if (!g_mouse_button && g_mouse_hook) {
+        UnhookWindowsHookEx(g_mouse_hook);
+        g_mouse_hook = NULL;
+    }
+}
+
+void dictula_keys_set(uint32_t shortcut, uint32_t hold_key, uint32_t mouse_button) {
+    InterlockedExchange(&g_shortcut, (LONG)shortcut);
+    InterlockedExchange(&g_hold_key, (LONG)hold_key);
+    InterlockedExchange(&g_mouse_button, (LONG)mouse_button);
+    if (g_host_window) PostMessageW(g_host_window, WM_MOUSE_HOOK, 0, 0);
+}
+void dictula_shortcut_record(int32_t on) { InterlockedExchange(&g_recording, on ? 1 : 0); }
+uint32_t dictula_shortcut_recorded(void) { return (uint32_t)InterlockedExchange(&g_recorded, 0); }
+void dictula_cancel_key(int32_t on) { InterlockedExchange(&g_cancel_on, on ? 1 : 0); }
+
+size_t dictula_shortcut_name(uint32_t packed, uint8_t *out, size_t cap) {
+    wchar_t name[160] = L"";
+    uint32_t mods = packed >> 16, vk = packed & 0xFFFFu;
+    if (vk == 0) return 0;
+    if (mods & DICTULA_MOD_CTRL) wcscat_s(name, 160, L"Ctrl + ");
+    if (mods & DICTULA_MOD_SHIFT) wcscat_s(name, 160, L"Shift + ");
+    if (mods & DICTULA_MOD_ALT) wcscat_s(name, 160, L"Alt + ");
+    if (mods & DICTULA_MOD_WIN) wcscat_s(name, 160, L"Win + ");
+    wchar_t key[64] = L"";
+    /* Named on the US layout, so the name does not change with the language being typed. */
+    HKL us = LoadKeyboardLayoutW(L"00000409", KLF_NOTELLSHELL);
+    UINT ch = MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, us) & 0xFFFFu;
+    if (ch > 32u && ch < 127u) {
+        key[0] = (wchar_t)ch;
+        key[1] = 0;
+    } else {
+        UINT scan = MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC_EX, us);
+        LONG code = (LONG)((scan & 0xFFu) << 16) | ((scan & 0xFF00u) || vk == VK_INSERT ? 1L << 24 : 0);
+        if (!GetKeyNameTextW(code, key, 64)) swprintf_s(key, 64, L"Key %u", vk);
+    }
+    wcscat_s(name, 160, key);
+    return to_utf8(name, out, cap);
+}
+
+/* ---- tray --------------------------------------------------------------------------------- */
+
+static UINT g_taskbar_created;
+
+static HICON tray_icon(void) {
+    /* Resource 1 is the program's icon; the listening and busy pictures sit next to the program. */
+    static const wchar_t *const files[] = {NULL, L"tray-listening.ico", L"tray-busy.ico"};
+    int w = GetSystemMetrics(SM_CXSMICON), h = GetSystemMetrics(SM_CYSMICON);
+    LONG state = g_tray_state;
+    if (state > 0 && state < 3) {
+        wchar_t path[MAX_PATH + 32];
+        DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH);
+        while (n > 0 && path[n - 1] != L'\\') n--;
+        path[n] = 0;
+        wcscat_s(path, MAX_PATH + 32, files[state]);
+        HICON icon = LoadImageW(NULL, path, IMAGE_ICON, w, h, LR_LOADFROMFILE);
+        if (icon) return icon;
+    }
+    HICON icon = LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON, w, h, 0);
+    return icon ? icon : CopyIcon(LoadIconW(NULL, IDI_APPLICATION));
+}
+
+static void tray_show(DWORD action) {
+    NOTIFYICONDATAW data = {.cbSize = sizeof data, .hWnd = g_host_window, .uID = 1};
+    static const wchar_t *const tips[] = {APP_NAME, APP_NAME L" - listening", APP_NAME L" - writing"};
+    LONG state = g_tray_state;
+    if (action != NIM_DELETE) {
+        data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+        data.uCallbackMessage = WM_TRAY;
+        data.hIcon = tray_icon();
+        wcscpy_s(data.szTip, 128, tips[state >= 0 && state < 3 ? state : 0]);
+    }
+    Shell_NotifyIconW(action, &data);
+    if (action == NIM_ADD) {
+        data.uVersion = NOTIFYICON_VERSION_4;
+        Shell_NotifyIconW(NIM_SETVERSION, &data);
+    }
+    if (data.hIcon) DestroyIcon(data.hIcon);
+}
+
+static void tray_menu(int x, int y) {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    AppendMenuW(menu, MF_STRING, MENU_TOGGLE, g_tray_state == DICTULA_TRAY_LISTENING ? L"Stop and write" : L"Start listening");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, MENU_SETTINGS, L"Settings");
+    AppendMenuW(menu, MF_STRING, MENU_QUIT, L"Quit");
+    SetMenuDefaultItem(menu, MENU_SETTINGS, FALSE);
+    SetForegroundWindow(g_host_window); /* otherwise the menu stays open when clicking elsewhere */
+    UINT align = GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+    int choice = TrackPopupMenuEx(menu, align | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_NONOTIFY, x, y, g_host_window, NULL);
+    PostMessageW(g_host_window, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+    if (choice == MENU_TOGGLE) send_event(DICTULA_EV_TOGGLE);
+    if (choice == MENU_SETTINGS) send_ui_event(DICTULA_UI_SETTINGS);
+    if (choice == MENU_QUIT) send_ui_event(DICTULA_UI_QUIT);
+}
+
+static LRESULT CALLBACK host_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == g_taskbar_created && msg != 0) { /* Explorer restarted and forgot the icon */
+        tray_show(NIM_ADD);
+        return 0;
+    }
+    switch (msg) {
+        case WM_TRAY:
+            switch (LOWORD(lp)) {
+                case NIN_SELECT: case NIN_KEYSELECT: send_ui_event(DICTULA_UI_SETTINGS); break;
+                case WM_CONTEXTMENU: tray_menu((short)LOWORD(wp), (short)HIWORD(wp)); break;
+                default: break;
+            }
+            return 0;
+        case WM_TRAY_STATE: tray_show(NIM_MODIFY); return 0;
+        case WM_MOUSE_HOOK: mouse_hook_update(); return 0;
+        case WM_SHOW_SETTINGS: send_ui_event(DICTULA_UI_SETTINGS); return 0;
+        case WM_CLOSE: DestroyWindow(window); return 0;
+        case WM_QUERYENDSESSION: return TRUE;
+        case WM_ENDSESSION:
+            if (wp) send_ui_event(DICTULA_UI_QUIT);
+            return 0;
+        case WM_DESTROY:
+            tray_show(NIM_DELETE);
+            PostQuitMessage(0);
+            return 0;
+        default: return DefWindowProcW(window, msg, wp, lp);
+    }
+}
+
+static DWORD WINAPI host_thread(void *ready) {
+    WNDCLASSEXW cls = {.cbSize = sizeof cls, .lpfnWndProc = host_proc, .hInstance = GetModuleHandleW(NULL), .lpszClassName = HOST_CLASS};
+    RegisterClassExW(&cls);
+    g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+    g_host_window = CreateWindowExW(WS_EX_TOOLWINDOW, HOST_CLASS, APP_NAME, WS_POPUP, 0, 0, 0, 0, NULL, NULL, cls.hInstance, NULL);
+    if (g_host_window) {
+        /* A copy started without administrator rights must still be able to ask for the settings. */
+        ChangeWindowMessageFilterEx(g_host_window, WM_SHOW_SETTINGS, MSGFLT_ALLOW, NULL);
+        g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, on_key, cls.hInstance, 0);
+        tray_show(NIM_ADD);
+    }
+    SetEvent((HANDLE)ready);
+    if (!g_host_window) return 1;
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    if (g_hook) UnhookWindowsHookEx(g_hook);
+    if (g_mouse_hook) UnhookWindowsHookEx(g_mouse_hook);
+    return 0;
+}
+
+int32_t dictula_host_start(void) {
+    g_single = CreateMutexW(NULL, FALSE, L"Local\\CountDictula.Running");
+    if (GetLastError() == ERROR_ALREADY_EXISTS || (!g_single && GetLastError() == ERROR_ACCESS_DENIED)) {
+        HWND other = FindWindowW(HOST_CLASS, NULL);
+        if (other) {
+            AllowSetForegroundWindow(ASFW_ANY);
+            PostMessageW(other, WM_SHOW_SETTINGS, 0, 0);
+        }
+        return 1;
+    }
+    InitializeCriticalSection(&g_events.lock);
+    InitializeCriticalSection(&g_ui_events.lock);
+    g_event_ready = CreateEventW(NULL, FALSE, FALSE, NULL);
+    HANDLE ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!g_event_ready || !ready) return 2;
+    g_ui_thread = GetCurrentThreadId();
+    g_host_handle = CreateThread(NULL, 0, host_thread, ready, 0, &g_host_thread);
+    if (g_host_handle) WaitForSingleObject(ready, 5000);
+    CloseHandle(ready);
+    return g_host_window ? 0 : 2;
+}
+
+void dictula_host_stop(void) {
+    if (g_host_window) PostMessageW(g_host_window, WM_CLOSE, 0, 0);
+    if (g_host_handle) {
+        WaitForSingleObject(g_host_handle, 2000);
+        CloseHandle(g_host_handle);
+        g_host_handle = NULL;
+    }
+    g_host_window = NULL;
+}
+
+void dictula_tray_state(uint32_t state) {
+    if (InterlockedExchange(&g_tray_state, (LONG)state) != (LONG)state && g_host_window) {
+        PostMessageW(g_host_window, WM_TRAY_STATE, 0, 0);
+    }
+}
+
+/* ---- microphone --------------------------------------------------------------------------- */
+
+#define MAX_MICS 32u
+static struct {
+    wchar_t *id, *name;
+} g_mics[MAX_MICS];
+static uint32_t g_mic_count;
+
+static IMMDeviceEnumerator *g_mic_devices;
+static IAudioClient *g_mic_client;
+static IAudioCaptureClient *g_mic_capture;
+static HANDLE g_mic_ready, g_mic_thread, g_mic_filled;
+
+/* A thread of its own moves sound from Windows into this ring, so nothing is lost while the
+ * recognizer is busy, however slow the computer is. It holds three minutes. */
+#define RING (16000u * 180u)
+static CRITICAL_SECTION g_ring_lock;
+static float *g_ring;
+static size_t g_ring_head, g_ring_count;
+static volatile LONG g_mic_stop, g_mic_lost;
+
+/* Each thread that touches COM joins the shared apartment once and stays in it. */
+static void com_ready(void) {
+    static _Thread_local bool done;
+    if (!done) {
+        (void)CoInitializeEx(NULL, COINIT_MULTITHREADED);
+        done = true;
+    }
+}
+
+static wchar_t *copy_wide(const wchar_t *text) {
+    size_t n = wcslen(text) + 1u;
+    wchar_t *out = malloc(n * sizeof *out);
+    if (out) memcpy(out, text, n * sizeof *out);
+    return out;
+}
+
+uint32_t dictula_mic_refresh(void) {
+    com_ready();
+    for (uint32_t i = 0; i < g_mic_count; i++) {
+        free(g_mics[i].id);
+        free(g_mics[i].name);
+    }
+    g_mic_count = 0;
+    IMMDeviceEnumerator *devices = NULL;
+    IMMDeviceCollection *list = NULL;
+    if (FAILED(CoCreateInstance(&DICTULA_CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &DICTULA_IID_IMMDeviceEnumerator, (void **)&devices))) return 0;
+    if (SUCCEEDED(IMMDeviceEnumerator_EnumAudioEndpoints(devices, eCapture, DEVICE_STATE_ACTIVE, &list))) {
+        UINT count = 0;
+        IMMDeviceCollection_GetCount(list, &count);
+        for (UINT i = 0; i < count && g_mic_count < MAX_MICS; i++) {
+            IMMDevice *device = NULL;
+            IPropertyStore *props = NULL;
+            LPWSTR id = NULL;
+            PROPVARIANT name;
+            PropVariantInit(&name);
+            if (SUCCEEDED(IMMDeviceCollection_Item(list, i, &device)) && SUCCEEDED(IMMDevice_GetId(device, &id)) &&
+                SUCCEEDED(IMMDevice_OpenPropertyStore(device, STGM_READ, &props)) &&
+                SUCCEEDED(IPropertyStore_GetValue(props, &DICTULA_PKEY_FriendlyName, &name)) && name.vt == VT_LPWSTR) {
+                g_mics[g_mic_count].id = copy_wide(id);
+                g_mics[g_mic_count].name = copy_wide(name.pwszVal);
+                if (g_mics[g_mic_count].id && g_mics[g_mic_count].name) g_mic_count++;
+            }
+            PropVariantClear(&name);
+            if (id) CoTaskMemFree(id);
+            if (props) IPropertyStore_Release(props);
+            if (device) IMMDevice_Release(device);
+        }
+        IMMDeviceCollection_Release(list);
+    }
+    IMMDeviceEnumerator_Release(devices);
+    return g_mic_count;
+}
+
+size_t dictula_mic_name(uint32_t index, uint8_t *out, size_t cap) {
+    return index < g_mic_count ? to_utf8(g_mics[index].name, out, cap) : 0;
+}
+
+size_t dictula_mic_id(uint32_t index, uint8_t *out, size_t cap) {
+    return index < g_mic_count ? to_utf8(g_mics[index].id, out, cap) : 0;
+}
+
+static void ring_write(const float *samples, size_t n) { /* NULL: silence */
+    EnterCriticalSection(&g_ring_lock);
+    for (size_t i = 0; i < n && g_ring_count < RING; i++) {
+        g_ring[(g_ring_head + g_ring_count++) % RING] = samples ? samples[i] : 0.0f;
+    }
+    LeaveCriticalSection(&g_ring_lock);
+    SetEvent(g_mic_filled);
+}
+
+static DWORD WINAPI mic_thread(void *unused) {
+    (void)unused;
+    com_ready();
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    while (!g_mic_stop) {
+        WaitForSingleObject(g_mic_ready, 100);
+        for (;;) {
+            UINT32 frames = 0;
+            BYTE *data = NULL;
+            DWORD flags = 0;
+            HRESULT hr = IAudioCaptureClient_GetNextPacketSize(g_mic_capture, &frames);
+            if (SUCCEEDED(hr) && frames == 0) break;
+            if (SUCCEEDED(hr)) hr = IAudioCaptureClient_GetBuffer(g_mic_capture, &data, &frames, &flags, NULL, NULL);
+            if (FAILED(hr)) { /* unplugged, or taken away by another program */
+                InterlockedExchange(&g_mic_lost, 1);
+                SetEvent(g_mic_filled);
+                return 0;
+            }
+            if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
+            ring_write(flags & AUDCLNT_BUFFERFLAGS_SILENT ? NULL : (const float *)data, frames);
+            IAudioCaptureClient_ReleaseBuffer(g_mic_capture, frames);
+        }
+    }
+    return 0;
+}
+
+void dictula_mic_close(void) {
+    if (g_mic_thread) {
+        InterlockedExchange(&g_mic_stop, 1);
+        SetEvent(g_mic_ready);
+        WaitForSingleObject(g_mic_thread, INFINITE);
+        CloseHandle(g_mic_thread);
+    }
+    if (g_mic_client) IAudioClient_Stop(g_mic_client);
+    if (g_mic_capture) IAudioCaptureClient_Release(g_mic_capture);
+    if (g_mic_client) IAudioClient_Release(g_mic_client);
+    if (g_mic_devices) IMMDeviceEnumerator_Release(g_mic_devices);
+    if (g_mic_ready) CloseHandle(g_mic_ready);
+    g_mic_thread = NULL;
+    g_mic_capture = NULL;
+    g_mic_client = NULL;
+    g_mic_devices = NULL;
+    g_mic_ready = NULL;
+}
+
+int32_t dictula_mic_open(const uint8_t *id, size_t id_len) {
+    com_ready();
+    dictula_mic_close();
+    if (!g_ring) {
+        InitializeCriticalSection(&g_ring_lock);
+        g_mic_filled = CreateEventW(NULL, FALSE, FALSE, NULL);
+        g_ring = malloc(RING * sizeof *g_ring);
+        if (!g_ring || !g_mic_filled) return (int32_t)E_OUTOFMEMORY;
+    }
+    g_ring_head = g_ring_count = 0;
+    g_mic_stop = g_mic_lost = 0;
+    IMMDevice *device = NULL;
+    HRESULT hr = CoCreateInstance(&DICTULA_CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &DICTULA_IID_IMMDeviceEnumerator, (void **)&g_mic_devices);
+    if (SUCCEEDED(hr)) {
+        wchar_t *wide = id_len ? to_wide(id, id_len) : NULL;
+        hr = wide ? IMMDeviceEnumerator_GetDevice(g_mic_devices, wide, &device)
+                  : IMMDeviceEnumerator_GetDefaultAudioEndpoint(g_mic_devices, eCapture, eConsole, &device);
+        free(wide);
+    }
+    if (SUCCEEDED(hr)) hr = IMMDevice_Activate(device, &DICTULA_IID_IAudioClient, CLSCTX_ALL, NULL, (void **)&g_mic_client);
+    if (device) IMMDevice_Release(device);
+    if (SUCCEEDED(hr)) {
+        /* Windows converts whatever the device delivers to what the recognizer needs. */
+        WAVEFORMATEX format = {
+            .wFormatTag = WAVE_FORMAT_IEEE_FLOAT, .nChannels = 1, .nSamplesPerSec = 16000,
+            .nAvgBytesPerSec = 16000 * 4, .nBlockAlign = 4, .wBitsPerSample = 32,
+        };
+        DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        hr = IAudioClient_Initialize(g_mic_client, AUDCLNT_SHAREMODE_SHARED, flags, 10000000, 0, &format, NULL);
+    }
+    if (SUCCEEDED(hr)) {
+        g_mic_ready = CreateEventW(NULL, FALSE, FALSE, NULL);
+        hr = g_mic_ready ? IAudioClient_SetEventHandle(g_mic_client, g_mic_ready) : E_OUTOFMEMORY;
+    }
+    if (SUCCEEDED(hr)) hr = IAudioClient_GetService(g_mic_client, &DICTULA_IID_IAudioCaptureClient, (void **)&g_mic_capture);
+    if (SUCCEEDED(hr)) hr = IAudioClient_Start(g_mic_client);
+    if (SUCCEEDED(hr)) {
+        g_mic_thread = CreateThread(NULL, 0, mic_thread, NULL, 0, NULL);
+        if (!g_mic_thread) hr = E_OUTOFMEMORY;
+    }
+    if (FAILED(hr)) dictula_mic_close();
+    return FAILED(hr) ? (int32_t)hr : 0;
+}
+
+int64_t dictula_mic_read(float *out, size_t cap, uint32_t timeout_ms) {
+    if (!g_mic_thread) return -1;
+    for (int pass = 0;; pass++) {
+        size_t n = 0;
+        EnterCriticalSection(&g_ring_lock);
+        while (n < cap && g_ring_count > 0) {
+            out[n++] = g_ring[g_ring_head];
+            g_ring_head = (g_ring_head + 1u) % RING;
+            g_ring_count--;
+        }
+        LeaveCriticalSection(&g_ring_lock);
+        if (n > 0) return (int64_t)n;
+        if (g_mic_lost) return -1;
+        if (pass > 0 || timeout_ms == 0) return 0;
+        WaitForSingleObject(g_mic_filled, timeout_ms);
+    }
+}
+
+/* ---- sounds ------------------------------------------------------------------------------- */
+
+void dictula_play(const int16_t *samples, size_t count, uint32_t rate) {
+    /* PlaySound reads the memory while it plays, so the previous sound is stopped before reuse. */
+    static uint8_t *wav;
+    PlaySoundW(NULL, NULL, 0);
+    free(wav);
+    wav = NULL;
+    if (count == 0 || count > 480000u) return;
+    uint32_t bytes = (uint32_t)(count * sizeof *samples);
+    wav = malloc(44u + bytes);
+    if (!wav) return;
+    uint32_t riff = 36u + bytes, sixteen = 16u, byte_rate = rate * 2u;
+    uint16_t pcm = 1, mono = 1, align = 2, bits = 16;
+    memcpy(wav, "RIFF", 4); memcpy(wav + 4, &riff, 4); memcpy(wav + 8, "WAVEfmt ", 8);
+    memcpy(wav + 16, &sixteen, 4); memcpy(wav + 20, &pcm, 2); memcpy(wav + 22, &mono, 2);
+    memcpy(wav + 24, &rate, 4); memcpy(wav + 28, &byte_rate, 4); memcpy(wav + 32, &align, 2);
+    memcpy(wav + 34, &bits, 2); memcpy(wav + 36, "data", 4); memcpy(wav + 40, &bytes, 4);
+    memcpy(wav + 44, samples, bytes);
+    PlaySoundW((LPCWSTR)wav, NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
+/* ---- clipboard and pasting ---------------------------------------------------------------- */
+
+static bool clipboard_open(void) {
+    for (int i = 0; i < 20; i++) { /* another program may hold it for a moment */
+        if (OpenClipboard(g_host_window)) return true;
+        Sleep(10);
+    }
+    return false;
+}
+
+static wchar_t *clipboard_text(void) {
+    wchar_t *copy = NULL;
+    HANDLE data = GetClipboardData(CF_UNICODETEXT);
+    const wchar_t *text = data ? GlobalLock(data) : NULL;
+    if (text) {
+        copy = copy_wide(text);
+        GlobalUnlock(data);
+    }
+    return copy;
+}
+
+/* private_text: ask clipboard history and cloud sync not to store it. */
+static bool clipboard_put(const wchar_t *text, bool private_text) {
+    size_t bytes = (wcslen(text) + 1u) * sizeof *text;
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!memory) return false;
+    void *to = GlobalLock(memory);
+    if (!to) {
+        GlobalFree(memory);
+        return false;
+    }
+    memcpy(to, text, bytes);
+    GlobalUnlock(memory);
+    EmptyClipboard();
+    if (!SetClipboardData(CF_UNICODETEXT, memory)) {
+        GlobalFree(memory);
+        return false;
+    }
+    if (private_text) {
+        HGLOBAL mark = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD));
+        UINT format = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
+        if (mark && !SetClipboardData(format, mark)) GlobalFree(mark);
+    }
+    return true;
+}
+
+static void send_key(INPUT *input, WORD vk, bool up) {
+    *input = (INPUT){.type = INPUT_KEYBOARD};
+    input->ki.wVk = vk;
+    input->ki.wScan = (WORD)MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+    input->ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    input->ki.dwExtraInfo = OWN_INPUT;
+}
+
+static bool paste(void) {
+    /* The shortcut's own modifiers may still be held; released first, or Ctrl+V becomes Ctrl+Shift+V. */
+    static const WORD held[] = {VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN, VK_LCONTROL, VK_RCONTROL};
+    INPUT keys[12];
+    UINT n = 0;
+    for (size_t i = 0; i < sizeof held / sizeof *held; i++) {
+        if (key_down(held[i])) send_key(&keys[n++], held[i], true);
+    }
+    send_key(&keys[n++], VK_CONTROL, false);
+    send_key(&keys[n++], 'V', false);
+    send_key(&keys[n++], 'V', true);
+    send_key(&keys[n++], VK_CONTROL, true);
+    return SendInput(n, keys, sizeof *keys) == n;
+}
+
+int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32_t keep) {
+    wchar_t *wide = to_wide(text, len);
+    if (!wide) return 1;
+    wchar_t *before = NULL;
+    if (!clipboard_open()) {
+        free(wide);
+        return 2;
+    }
+    if (!keep) before = clipboard_text();
+    bool ok = clipboard_put(wide, !keep);
+    CloseClipboard();
+    DWORD ours = GetClipboardSequenceNumber();
+    if (ok && do_paste) {
+        Sleep(30);
+        ok = paste();
+        /* The target reads the clipboard after it handles the keys, so the old text waits a little. */
+        if (!keep) Sleep(350);
+    }
+    if (!keep && GetClipboardSequenceNumber() == ours && clipboard_open()) {
+        if (before) clipboard_put(before, true);
+        else EmptyClipboard();
+        CloseClipboard();
+    }
+    free(before);
+    free(wide);
+    return ok ? 0 : 3;
+}
+
+/* ---- the rest ----------------------------------------------------------------------------- */
+
+static void autostart_command(wchar_t *out, size_t cap) {
+    wchar_t path[MAX_PATH];
+    GetModuleFileNameW(NULL, path, MAX_PATH);
+    swprintf_s(out, cap, L"\"%ls\" --tray", path);
+}
+
+int32_t dictula_autostart_get(void) {
+    wchar_t value[MAX_PATH + 32] = L"", want[MAX_PATH + 32];
+    DWORD bytes = sizeof value - sizeof *value;
+    autostart_command(want, MAX_PATH + 32);
+    if (RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, APP_NAME, RRF_RT_REG_SZ, NULL, value, &bytes) != ERROR_SUCCESS) return 0;
+    return _wcsicmp(value, want) == 0;
+}
+
+int32_t dictula_autostart_set(int32_t on) {
+    if (!on) {
+        LSTATUS st = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP_NAME);
+        return st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND ? 0 : 1;
+    }
+    wchar_t command[MAX_PATH + 32];
+    autostart_command(command, MAX_PATH + 32);
+    DWORD bytes = (DWORD)((wcslen(command) + 1u) * sizeof *command);
+    return RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP_NAME, REG_SZ, command, bytes) == ERROR_SUCCESS ? 0 : 1;
+}
+
+size_t dictula_dir_app(uint8_t *out, size_t cap) {
+    wchar_t path[MAX_PATH];
+    DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH);
+    while (n > 0 && path[n - 1] != L'\\') n--;
+    path[n] = 0;
+    return to_utf8(path, out, cap);
+}
+
+size_t dictula_dir_settings(uint8_t *out, size_t cap) {
+    PWSTR roaming = NULL;
+    wchar_t path[MAX_PATH + 32];
+    if (FAILED(SHGetKnownFolderPath(&DICTULA_FOLDERID_RoamingAppData, 0, NULL, &roaming))) return 0;
+    swprintf_s(path, MAX_PATH + 32, L"%ls\\Count Dictula", roaming);
+    CoTaskMemFree(roaming);
+    CreateDirectoryW(path, NULL);
+    wcscat_s(path, MAX_PATH + 32, L"\\");
+    return to_utf8(path, out, cap);
+}
+
+uint64_t dictula_overlay_anchor(void) {
+    POINT cursor = {0, 0};
+    HWND front = GetForegroundWindow();
+    GetCursorPos(&cursor);
+    HMONITOR monitor = front ? MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info = {.cbSize = sizeof info};
+    GetMonitorInfoW(monitor, &info);
+    typedef HRESULT(WINAPI * GetDpi)(HMONITOR, int, UINT *, UINT *);
+    HMODULE shcore = LoadLibraryExW(L"shcore.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    GetDpi get_dpi = shcore ? (GetDpi)(void *)GetProcAddress(shcore, "GetDpiForMonitor") : NULL;
+    UINT dx = 96, dy = 96;
+    if (get_dpi) get_dpi(monitor, 0, &dx, &dy);
+    double scale = dx >= 48 ? dx / 96.0 : 1.0;
+    double cx = info.rcMonitor.left + ((info.rcWork.left + info.rcWork.right) / 2.0 - info.rcMonitor.left) / scale;
+    double cy = info.rcMonitor.top + (info.rcWork.bottom - info.rcMonitor.top) / scale;
+    return (uint64_t)(uint32_t)(int32_t)cx << 32 | (uint32_t)(int32_t)cy;
+}
+
+static double clock_seconds(void) {
+    static LARGE_INTEGER per_second;
+    LARGE_INTEGER now;
+    if (per_second.QuadPart == 0) QueryPerformanceFrequency(&per_second);
+    QueryPerformanceCounter(&now);
+    return (double)now.QuadPart / (double)per_second.QuadPart;
+}
+
+uint64_t dictula_clock_function(void) { return (uint64_t)(uintptr_t)clock_seconds; }

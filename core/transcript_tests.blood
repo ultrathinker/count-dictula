@@ -1,0 +1,34 @@
+namespace dictula.core
+
+test "a guess is replaced, settled words stay" {
+    let t = Transcript {}
+    t.hear(r#"[{"type":"partial","open":[],"tail":[{"text":"hell","start":0.1,"end":0.3}]}]"#)
+    assert t.text() == "hell"
+    t.hear(r#"[{"type":"commit","words":[{"text":"Hello,","start":0.1,"end":0.4}]},{"type":"partial","open":[{"text":"Count","start":0.5,"end":0.7}],"tail":[{"text":"dic","start":0.8,"end":0.9}]}]"#)
+    assert t.settled == "Hello," && t.text() == "Hello, Count dic"
+}
+
+test "joined words get no space" {
+    let t = Transcript {}
+    t.hear(r#"[{"type":"commit","words":[{"text":"one"},{"text":"\n","join":true},{"text":"two","join":true}]}]"#)
+    assert t.text() == "one\ntwo"
+}
+
+test "a replacement starts over" {
+    let t = Transcript { settled: "wrong words", guess: " more" }
+    t.hear(r#"[{"type":"replace","words":[{"text":"Right."}]}]"#)
+    assert t == Transcript { settled: "Right." }
+}
+
+test "pauses and damaged events change nothing" {
+    let t = Transcript { settled: "kept" }
+    t.hear(r#"[{"type":"eou","at":3.1,"p":0.93}]"#)
+    t.hear("[{\"type\":")
+    t.hear("")
+    assert t.text() == "kept"
+}
+
+test "long text shows its end, from the start of a word" {
+    assert tail_of("short", 20) == "short"
+    assert tail_of("the quick brown fox jumps", 12) == "...fox jumps"
+}

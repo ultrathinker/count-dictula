@@ -1,0 +1,24 @@
+/// Count Dictula: offline voice typing for Windows.
+Package {
+    name: "dictula"
+    version: "0.1.0"
+    entry: "dictula.main"
+    deps: [
+        Dep { name: "dictula.core" }
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: .Some { value: Ffi {
+        symbols: ["dictula_*", "tinyasr_*"]
+        windows: Link {
+            c_sources: ["native/host_win.c"]
+            include_dirs: ["native"]
+            c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE"]
+            lib_dirs: ["native/lib"]
+            libs: ["tinyasr", "user32", "shell32", "ole32", "advapi32", "winmm", "propsys", "ntdll", "userenv", "ws2_32", "bcrypt", "synchronization"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    } }
+}

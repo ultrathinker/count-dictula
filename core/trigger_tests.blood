@@ -1,0 +1,73 @@
+namespace dictula.core
+
+fn run(events: [(Event, u64)]) -> Vec<Action> {
+    let t = Trigger.Idle
+    let actions: Vec<Action> = []
+    for e in events {
+        let action = t.step(e.0, e.1)
+        if action != .None { actions.push(action) }
+    }
+    actions
+}
+
+test "press, talk, press again" {
+    assert run([(.Toggle, 0), (.None, 900), (.Toggle, 3000)]) == [Action.Listen, Action.Finish]
+}
+
+test "hold, talk, release" {
+    assert run([(.HoldDown, 0), (.None, 100), (.None, 300), (.HoldUp, 2000)]) == [Action.Prepare, Action.Listen, Action.Finish]
+}
+
+test "a tap of the hold key writes nothing" {
+    assert run([(.HoldDown, 0), (.HoldUp, 120)]) == [Action.Prepare, Action.Drop]
+}
+
+test "Ctrl+C with the hold key is not dictation" {
+    assert run([(.HoldDown, 0), (.HoldCombo, 80), (.None, 900), (.HoldUp, 1000)]) == [Action.Prepare, Action.Drop]
+}
+
+test "touching another key while talking does not lose the text" {
+    assert run([(.HoldDown, 0), (.None, 300), (.HoldCombo, 900), (.HoldUp, 1500)]) == [Action.Prepare, Action.Listen, Action.Finish]
+}
+
+test "the shortcut takes over when it contains the hold key" {
+    assert run([(.HoldDown, 0), (.HoldCombo, 90), (.Toggle, 90), (.HoldUp, 150), (.Toggle, 2000)])
+        == [Action.Prepare, Action.Drop, Action.Listen, Action.Finish]
+}
+
+test "Escape throws the recording away in both ways" {
+    assert run([(.Toggle, 0), (.Cancel, 700)]) == [Action.Listen, Action.Drop]
+    assert run([(.HoldDown, 0), (.None, 300), (.Cancel, 700), (.HoldUp, 900)]) == [Action.Prepare, Action.Listen, Action.Drop]
+}
+
+test "the hold key does nothing while the shortcut is listening" {
+    assert run([(.Toggle, 0), (.HoldDown, 500), (.HoldUp, 1500), (.Toggle, 2000)]) == [Action.Listen, Action.Finish]
+}
+
+test "click the mouse button, talk, click again" {
+    assert run([(.MouseDown, 0), (.MouseUp, 120), (.MouseDown, 3000), (.MouseUp, 3100)]) == [Action.Listen, Action.Finish]
+}
+
+test "hold the mouse button, talk, release" {
+    assert run([(.MouseDown, 0), (.None, 1000), (.MouseUp, 2500)]) == [Action.Listen, Action.Finish]
+}
+
+test "what one way started, another can finish" {
+    assert run([(.MouseDown, 0), (.MouseUp, 100), (.Toggle, 2000)]) == [Action.Listen, Action.Finish]
+    assert run([(.Toggle, 0), (.MouseDown, 2000), (.MouseUp, 2100)]) == [Action.Listen, Action.Finish]
+}
+
+test "whatever is pressed, the microphone is open exactly while it should be" (seed: u64, mut random: std.Tape) {
+    let t = Trigger.Idle
+    let open = false
+    let now: u64 = 0
+    for _ in 0..40u64 {
+        now += random.pick(400)
+        match t.step(Event.from_code(random.pick(9).to_u32()), now) {
+            .Prepare | .Listen => open = true
+            .Finish | .Drop => { assert open; open = false }
+            .None => {}
+        }
+        assert open == t.is_open()
+    }
+}

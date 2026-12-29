@@ -1,0 +1,72 @@
+/// The words heard so far, from the recognizer's stream of events.
+namespace dictula.core
+
+@derive(std.Json)
+struct Word {
+    text: str
+    /// Written without a space before it.
+    join: bool = false
+}
+
+/// One event of `tinyasr_session_push`. Which lists are filled depends on `kind`.
+@derive(std.Json)
+struct Heard {
+    @std.Json(rename: "type") kind: str
+    words: Vec<Word> = []
+    open: Vec<Word> = []
+    tail: Vec<Word> = []
+}
+
+@derive(Eq, Show)
+pub struct Transcript {
+    /// Words that will not change any more.
+    pub settled: str = ""
+    /// The recognizer's current guess at what follows.
+    pub guess: str = ""
+}
+
+fn append(mut to: str, words: [Word], after: bool) {
+    for w in words {
+        if !w.join && (after || !to.is_empty()) { to.push(" ") }
+        to.push(w.text)
+    }
+}
+
+/// Takes in the JSON array of events that one call returned. Text that is not one changes nothing.
+pub fn Transcript.hear(mut t: Transcript, events: str) {
+    let heard = std.json.decode<Vec<Heard>>(events) ?? []
+    for e in heard {
+        if e.kind == "commit" {
+            append(mut t.settled, e.words, false)
+            t.guess = ""
+        } else if e.kind == "replace" {
+            t.settled = ""
+            append(mut t.settled, e.words, false)
+            t.guess = ""
+        } else if e.kind == "partial" {
+            t.guess = ""
+            append(mut t.guess, e.open, !t.settled.is_empty())
+            append(mut t.guess, e.tail, !t.settled.is_empty())
+        }
+    }
+}
+
+/// Everything heard, as it stands.
+pub fn Transcript.text(t: Transcript) -> str { "${t.settled}${t.guess}" }
+
+/// The end of `text`, at most `max` characters, starting at a word: what fits on screen.
+pub fn tail_of(text: str, max: u64) -> str {
+    let chars: u64 = 0
+    for _ in text.chars() { chars += 1 }
+    if chars <= max { return text.clone() }
+    let skip = chars - max
+    let at: u64 = 0
+    let seen: u64 = 0
+    while seen < skip {
+        at = text.floor_char_boundary(at) + std.text.decode_char(text, at).len
+        seen += 1
+    }
+    let rest = text[at..text.len()]
+    let space = rest.find(" ") ?? 0
+    "...${rest[space..rest.len()].trim()}"
+}
