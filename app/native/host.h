@@ -96,6 +96,8 @@ size_t dictula_dir_settings(uint8_t *out, size_t cap);
 uint64_t dictula_overlay_anchor(void);
 /* Height of the main screen without the taskbar, in 1/96 inch units. */
 uint32_t dictula_screen_height(void);
+/* The crest, `size` pixels square: straight-alpha RGBA. Returns the bytes written, or 0. */
+size_t dictula_crest(uint8_t *rgba, size_t cap, uint32_t size);
 /* Address of a function that returns monotonic seconds, for the recognizer to pace itself with. */
 uint64_t dictula_clock_function(void);
 

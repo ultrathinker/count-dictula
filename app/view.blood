@@ -1,13 +1,13 @@
 /// The settings window and the overlay.
 namespace dictula
 
-pub const SETTINGS_W: f32 = 640.0
+pub const SETTINGS_W: f32 = 660.0
 pub const SETTINGS_H: f32 = HEADER + 11.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE * 2.0
 pub const OVERLAY_W: f32 = 600.0
 pub const OVERLAY_H: f32 = 152.0
 
 const EDGE: f32 = 16.0
-const HEADER: f32 = 80.0
+const HEADER: f32 = CREST + 14.0
 const ROW: f32 = 38.0
 const HEAD: f32 = 28.0
 const PAD: f32 = 11.0
@@ -89,7 +89,7 @@ pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
             height += section_height(rows) + GAP
         }
         v.stack("page", ui.Box { h: .Fixed { pt: height - GAP } }) { mut v =>
-            plumbing(mut v, 58.0, height - GAP, mouths, s.focused)
+            plumbing(mut v, height - GAP, mouths, s.focused)
             page(s, mut v)
         }
     }
@@ -98,8 +98,8 @@ pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
 fn page(s: State, mut v: ui.View<Msg>) {
     let st = s.settings
     v.row("header", ui.Box { h: .Fixed { pt: HEADER }, align: .Start, gap: 16.0 }) { mut v =>
-        portrait(mut v, 62.0)
-        v.row("words", ui.Box { h: .Fixed { pt: 62.0 }, align: .Center }) { mut v =>
+        crest(mut v, s.crest)
+        v.row("words", ui.Box { h: .Fixed { pt: CREST - 14.0 }, align: .Center }) { mut v =>
             v.col("names", ui.Box { gap: 2.0 }) { mut v =>
                 v.text("name", "Count Dictula", v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(23.0, ui.FACE_BOLD) }))
                 v.text("slogan", "Offline voice typing, written in Blood", v.style(ui.Style { color: .Some(muted()) }))

@@ -6,6 +6,7 @@
 
 #include <audioclient.h>
 #include <mmdeviceapi.h>
+#include <wincodec.h>
 #include <mmsystem.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -18,6 +19,10 @@ static const GUID DICTULA_IID_IMMDeviceEnumerator = {0xA95664D2, 0x9614, 0x4F35,
 static const GUID DICTULA_IID_IAudioClient = {0x1CB9AD4C, 0xDBFA, 0x4C32, {0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2}};
 static const GUID DICTULA_IID_IAudioCaptureClient = {0xC8ADBD64, 0xE71E, 0x48A0, {0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17}};
 static const GUID DICTULA_FOLDERID_RoamingAppData = {0x3EB685DB, 0x65F9, 0x4CF6, {0xA0, 0x3A, 0xE3, 0xEF, 0x65, 0x72, 0x9F, 0x3D}};
+static const GUID DICTULA_CLSID_WICImagingFactory = {0xCACAF262, 0x9370, 0x4615, {0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A}};
+static const GUID DICTULA_IID_IWICImagingFactory = {0xEC5EC8A9, 0xC395, 0x4314, {0x9C, 0x77, 0x54, 0xD7, 0xA9, 0x35, 0xFF, 0x70}};
+static const GUID DICTULA_WIC_PRGBA = {0x3CC4A650, 0xA527, 0x4D37, {0xA9, 0x16, 0x31, 0x42, 0xC7, 0xEB, 0xED, 0xBA}};
+static const GUID DICTULA_WIC_RGBA = {0xF5C7AD2D, 0x6A8D, 0x43DD, {0xA7, 0xA8, 0xA2, 0x99, 0x35, 0x26, 0x1A, 0xE9}};
 static const PROPERTYKEY DICTULA_PKEY_FriendlyName = {{0xA45C254E, 0xDF1C, 0x4EFD, {0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0}}, 14};
 
 #define APP_NAME L"Count Dictula"
@@ -883,6 +888,44 @@ uint64_t dictula_overlay_anchor(void) {
     double cx = info.rcMonitor.left + ((info.rcWork.left + info.rcWork.right) / 2.0 - info.rcMonitor.left) / scale;
     double cy = info.rcMonitor.top + (info.rcWork.bottom - info.rcMonitor.top) / scale;
     return (uint64_t)(uint32_t)(int32_t)cx << 32 | (uint32_t)(int32_t)cy;
+}
+
+/* Drawn from branding/crest-window.svg. */
+static const uint8_t g_crest_png[] = {
+#embed "crest.png"
+};
+
+size_t dictula_crest(uint8_t *rgba, size_t cap, uint32_t size) {
+    size_t bytes = (size_t)size * size * 4u;
+    if (size == 0 || size > 2048 || cap < bytes) return 0;
+    com_ready();
+    IWICImagingFactory *wic = NULL;
+    IWICStream *stream = NULL;
+    IWICBitmapDecoder *png = NULL;
+    IWICBitmapFrameDecode *frame = NULL;
+    IWICFormatConverter *premultiplied = NULL, *straight = NULL;
+    IWICBitmapScaler *scaler = NULL;
+    HRESULT hr = CoCreateInstance(&DICTULA_CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &DICTULA_IID_IWICImagingFactory, (void **)&wic);
+    if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateStream(wic, &stream);
+    if (SUCCEEDED(hr)) hr = IWICStream_InitializeFromMemory(stream, (BYTE *)g_crest_png, sizeof g_crest_png);
+    if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateDecoderFromStream(wic, (IStream *)stream, NULL, WICDecodeMetadataCacheOnDemand, &png);
+    if (SUCCEEDED(hr)) hr = IWICBitmapDecoder_GetFrame(png, 0, &frame);
+    /* Scaling premultiplied colours keeps the edges clean. */
+    if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateFormatConverter(wic, &premultiplied);
+    if (SUCCEEDED(hr)) hr = IWICFormatConverter_Initialize(premultiplied, (IWICBitmapSource *)frame, &DICTULA_WIC_PRGBA, WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom);
+    if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateBitmapScaler(wic, &scaler);
+    if (SUCCEEDED(hr)) hr = IWICBitmapScaler_Initialize(scaler, (IWICBitmapSource *)premultiplied, size, size, WICBitmapInterpolationModeFant);
+    if (SUCCEEDED(hr)) hr = IWICImagingFactory_CreateFormatConverter(wic, &straight);
+    if (SUCCEEDED(hr)) hr = IWICFormatConverter_Initialize(straight, (IWICBitmapSource *)scaler, &DICTULA_WIC_RGBA, WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom);
+    if (SUCCEEDED(hr)) hr = IWICFormatConverter_CopyPixels(straight, NULL, size * 4u, (UINT)bytes, rgba);
+    if (straight) IWICFormatConverter_Release(straight);
+    if (scaler) IWICBitmapScaler_Release(scaler);
+    if (premultiplied) IWICFormatConverter_Release(premultiplied);
+    if (frame) IWICBitmapFrameDecode_Release(frame);
+    if (png) IWICBitmapDecoder_Release(png);
+    if (stream) IWICStream_Release(stream);
+    if (wic) IWICImagingFactory_Release(wic);
+    return SUCCEEDED(hr) ? bytes : 0;
 }
 
 static double clock_seconds(void) {

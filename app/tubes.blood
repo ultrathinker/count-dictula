@@ -1,8 +1,10 @@
 /// The look of the settings window: the Count, and glass tubes with his blood in them.
 namespace dictula
 
-pub const TUBE_X: f32 = 31.0
-pub const TUBE_W: f32 = 74.0
+/// The crest is square. It lies over the top of the tube, so the blood seems to run into it.
+pub const CREST: f32 = 96.0
+pub const TUBE_X: f32 = CREST * 0.5
+pub const TUBE_W: f32 = 90.0
 const GLASS: f32 = 20.0
 const INSIDE: f32 = 15.5
 
@@ -12,6 +14,9 @@ fn at(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x, y } }
 pub fn ink() -> ui.Color { rgb(0xF6ECEF) }
 pub fn muted() -> ui.Color { rgb(0xBC9FAC) }
 pub fn overlay_card() -> ui.Color { rgb(0x1F0911) }
+
+/// For triangles that touch: smoothed edges would show as thin lines between them.
+const SEAMLESS: u32 = 56
 
 /// A line with round ends.
 fn rod(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, width: f32, ink: ui.Color) {
@@ -33,7 +38,8 @@ fn bubbles(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, count: u64, r
     if length < 4.0 { return }
     for i in 0..count {
         let n = seed * 17 + i * 61
-        let size = 2.6 + (n % 5).to_f32() * 0.85
+        // In a wide tube they are big, in the crest small.
+        let size = (2.6 + (n % 5).to_f32() * 0.85) * std.num.clamp(room / INSIDE + 0.25, 0.0, 1.0)
         // Off the middle, but inside the glass.
         let off = ((n * 5 % 9).to_f32() / 4.0 - 1.0) * (room - size) * 0.5
         let ox = -dy / length * off
@@ -47,13 +53,16 @@ fn bubbles(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, count: u64, r
     }
 }
 
-/// The tube down the left side, from the Count to the last section, with a branch into each at
-/// the heights in `mouths`. Its blood stands still while the window is not in use.
-pub fn plumbing(mut v: ui.View<Msg>, top: f32, height: f32, mouths: [f32], flowing: bool) {
+/// The tube down the left side, from the crest to the last section, with a branch into each at
+/// the heights in `mouths`. The same blood fills the crest: its picture has holes in place of the
+/// red parts. The blood stands still while the window is not in use.
+pub fn plumbing(mut v: ui.View<Msg>, height: f32, mouths: [f32], flowing: bool) {
+    let top = CREST * 0.92
     let bottom = mouths[mouths.len() - 1]
     v.canvas("plumbing", ui.Size.new(TUBE_W, height)) { mut c, _ =>
         let glass = rgb(0x5A2A40)
         let blood = rgb(0xCB1228)
+        fill_crest(mut c, blood)
         rod(mut c, at(TUBE_X, top), at(TUBE_X, bottom), GLASS, glass)
         for y in mouths { c.line(at(TUBE_X, y), at(TUBE_W - 3.0, y), ui.canvas.StrokeStyle { width: GLASS, ink: glass }) }
         rod(mut c, at(TUBE_X, top), at(TUBE_X, bottom), INSIDE, blood)
@@ -75,6 +84,7 @@ pub fn plumbing(mut v: ui.View<Msg>, top: f32, height: f32, mouths: [f32], flowi
         for i in 0..mouths.len() {
             bubbles(mut c, at(TUBE_W - 8.0, mouths[i]), at(TUBE_X, mouths[i]), 3, INSIDE, flowing, i + 5)
         }
+        crest_bubbles(mut c, flowing)
         // Light on the glass, and a collar where each branch enters its section.
         let shine = rgb(0xFFFFFF).with_alpha(0.3)
         rod(mut c, at(TUBE_X - 5.0, top + 4.0), at(TUBE_X - 5.0, bottom), 1.8, shine)
@@ -85,44 +95,49 @@ pub fn plumbing(mut v: ui.View<Msg>, top: f32, height: f32, mouths: [f32], flowi
     }
 }
 
-/// The Count, `size` points square: the program's icon, drawn.
-pub fn portrait(mut v: ui.View<Msg>, size: f32) {
-    let tile = v.style(ui.Style { radius: size * 0.21, corners: .Squircle, bg: .Some(rgb(0x5B1030)), clip_children: true })
-    v.col("portrait", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, style: tile }) { mut v =>
-        v.canvas("count", ui.Size.new(size, size)) { mut c, _ =>
-            let k = size / 256.0
-            let night = rgb(0x0D0610)
-            let pale = rgb(0xF6ECEF)
-            let red = rgb(0xE11D2E)
-            disc(mut c, 128.0 * k, 112.0 * k, 96.0 * k, rgb(0x7A1B3F))
-            // The cape, with its lining.
-            rod(mut c, at(24.0 * k, 130.0 * k), at(70.0 * k, 262.0 * k), 56.0 * k, night)
-            rod(mut c, at(232.0 * k, 130.0 * k), at(186.0 * k, 262.0 * k), 56.0 * k, night)
-            rod(mut c, at(50.0 * k, 146.0 * k), at(100.0 * k, 262.0 * k), 34.0 * k, red)
-            rod(mut c, at(206.0 * k, 146.0 * k), at(156.0 * k, 262.0 * k), 34.0 * k, red)
-            rod(mut c, at(128.0 * k, 190.0 * k), at(128.0 * k, 262.0 * k), 44.0 * k, pale)
-            // Ears, hair, and a face that leaves a widow's peak in it.
-            rod(mut c, at(50.0 * k, 88.0 * k), at(74.0 * k, 112.0 * k), 13.0 * k, pale)
-            rod(mut c, at(206.0 * k, 88.0 * k), at(182.0 * k, 112.0 * k), 13.0 * k, pale)
-            disc(mut c, 128.0 * k, 90.0 * k, 70.0 * k, night)
-            disc(mut c, 98.0 * k, 104.0 * k, 34.0 * k, pale)
-            disc(mut c, 158.0 * k, 104.0 * k, 34.0 * k, pale)
-            disc(mut c, 128.0 * k, 134.0 * k, 50.0 * k, pale)
-            // Brows, eyes, a grin and two fangs.
-            rod(mut c, at(84.0 * k, 97.0 * k), at(112.0 * k, 107.0 * k), 10.0 * k, night)
-            rod(mut c, at(172.0 * k, 97.0 * k), at(144.0 * k, 107.0 * k), 10.0 * k, night)
-            disc(mut c, 101.0 * k, 121.0 * k, 9.0 * k, night)
-            disc(mut c, 155.0 * k, 121.0 * k, 9.0 * k, night)
-            c.quad_bezier(at(98.0 * k, 148.0 * k), at(128.0 * k, 172.0 * k), at(158.0 * k, 148.0 * k), ui.canvas.StrokeStyle { width: 12.0 * k, ink: night, caps: ui.CAP_ROUND })
-            rod(mut c, at(111.0 * k, 158.0 * k), at(112.0 * k, 169.0 * k), 7.0 * k, rgb(0xFFFFFF))
-            rod(mut c, at(145.0 * k, 158.0 * k), at(144.0 * k, 169.0 * k), 7.0 * k, rgb(0xFFFFFF))
-            // The bow tie.
-            for side in [-1.0f32, 1.0] {
-                rod(mut c, at(128.0 * k, 204.0 * k), at((128.0 + side * 32.0) * k, 192.0 * k), 15.0 * k, night)
-                rod(mut c, at(128.0 * k, 204.0 * k), at((128.0 + side * 32.0) * k, 216.0 * k), 15.0 * k, night)
-                rod(mut c, at((128.0 + side * 32.0) * k, 192.0 * k), at((128.0 + side * 32.0) * k, 216.0 * k), 15.0 * k, night)
-            }
-            disc(mut c, 128.0 * k, 204.0 * k, 11.0 * k, red)
+/// A point of the crest, in the units of branding/crest-window.svg.
+fn crest_at(x: f32, y: f32) -> ui.canvas.Pt { at((x - 7.0) * CREST / 242.0, (y - 14.0) * CREST / 242.0) }
+
+/// Blood in the shape of the shield, just inside the outer edge of its frame.
+fn fill_crest(mut c: ui.canvas.Ctx, blood: ui.Color) {
+    let middle = crest_at(128.0, 110.0)
+    let last = crest_at(27.0, 126.0)
+    let corners = [crest_at(27.0, 23.0), crest_at(229.0, 23.0), crest_at(229.0, 126.0)]
+    for p in corners {
+        c.tri_solid(middle, last, p, blood, SEAMLESS)
+        last = p
+    }
+    // The two curved sides: from (229, 126) down to the tip, and up again.
+    for side in [1.0f32, -1.0] {
+        for i in 1..13u64 {
+            let s = if side > 0.0 { i.to_f32() / 12.0 } else { 1.0 - i.to_f32() / 12.0 }
+            let q = 1.0 - s
+            let x = q * q * q * 101.0 + 3.0 * q * q * s * 101.0 + 3.0 * q * s * s * 53.0
+            let y = q * q * q * 126.0 + 3.0 * q * q * s * 185.0 + 3.0 * q * s * s * 225.0 + s * s * s * 246.0
+            let p = crest_at(128.0 + side * x, y)
+            c.tri_solid(middle, last, p, blood, SEAMLESS)
+            last = p
+        }
+    }
+}
+
+/// Bubbles rise all over the crest and show wherever the picture lets the blood through.
+fn crest_bubbles(mut c: ui.canvas.Ctx, flowing: bool) {
+    // Across, and where the bottom of the shield is there.
+    let tracks = [(37.0f32, 150.0f32), (45.0, 168.0), (54.0, 180.0), (64.0, 192.0), (76.0, 204.0), (90.0, 215.0), (106.0, 224.0),
+        (132.0, 232.0), (148.0, 226.0), (166.0, 214.0), (184.0, 200.0), (198.0, 186.0), (208.0, 172.0), (216.0, 158.0), (221.0, 144.0)]
+    for i in 0..tracks.len() {
+        bubbles(mut c, crest_at(tracks[i].0, tracks[i].1), crest_at(tracks[i].0, 30.0), 2, 4.0, flowing, i * 3 + 20)
+    }
+}
+
+/// The picture of the crest, over everything else on the page.
+pub fn crest(mut v: ui.View<Msg>, image: ui.ImageId) {
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("crest", ui.Box { w: .Fixed { pt: CREST }, h: .Fixed { pt: CREST }, style: over }) { mut v =>
+        if !image.is_none() {
+            v.image("picture", ui.Size.new(CREST, CREST), image)
+            v.describe_image("Count Dictula")
         }
     }
 }
@@ -280,15 +295,15 @@ pub fn haze(mut v: ui.View<Msg>, key: str, x: f32, y: f32, length: f32, heat: f3
             let a = light.with_alpha(rings[k].1 * heat * 0.17)
             let b = light.with_alpha(rings[k + 1].1 * heat * 0.17)
             for side in [-1.0f32, 1.0] {
-                c.tri(at(from, y + side * near), at(to, y + side * near), at(from, y + side * far), a, a, b, 0)
-                c.tri(at(to, y + side * near), at(from, y + side * far), at(to, y + side * far), a, b, b, 0)
+                c.tri(at(from, y + side * near), at(to, y + side * near), at(from, y + side * far), a, a, b, SEAMLESS)
+                c.tri(at(to, y + side * near), at(from, y + side * far), at(to, y + side * far), a, b, b, SEAMLESS)
             }
             for end in [(from, QUARTER), (to, -QUARTER)] {
                 for i in 0..5u64 {
                     let a0 = end.1 + i.to_f32() * QUARTER * 0.4
                     let a1 = a0 + QUARTER * 0.4
-                    if k > 0 { c.tri(on_circle(end.0, y, near, a0), on_circle(end.0, y, near, a1), on_circle(end.0, y, far, a0), a, a, b, 0) }
-                    c.tri(on_circle(end.0, y, near, a1), on_circle(end.0, y, far, a0), on_circle(end.0, y, far, a1), a, b, b, 0)
+                    if k > 0 { c.tri(on_circle(end.0, y, near, a0), on_circle(end.0, y, near, a1), on_circle(end.0, y, far, a0), a, a, b, SEAMLESS) }
+                    c.tri(on_circle(end.0, y, near, a1), on_circle(end.0, y, far, a0), on_circle(end.0, y, far, a1), a, b, b, SEAMLESS)
                 }
             }
         }

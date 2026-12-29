@@ -41,6 +41,7 @@ pub struct State {
     mic_names: Vec<str> = []
     mic_at: Option<u64> = .Some(0)
     autostart: bool = false
+    crest: ui.ImageId = ui.ImageId.none()
     phase: Phase = .Loading
     text: str = ""
     meter: dictula.core.Meter = dictula.core.Meter {}
@@ -208,12 +209,34 @@ fn refresh(mut s: State, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { 
     s.flow += passed * pace
 }
 
+/// Gives the settings window its picture of the crest, as sharp as the screen is. `of` is the
+/// window and the size in pixels that it was made for.
+fn load_crest(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut of: (u64, u64)) needs { Host, ui.WindowHost } {
+    let .Some(info) = r.window(.Settings) else {
+        of = (0, 0)
+        s.crest = ui.ImageId.none()
+        return
+    }
+    let size = std.f32.round(CREST * info.scale).to_u64()
+    let wanted = (r.window_handle(.Settings), size)
+    if of == wanted || size == 0 { return }
+    of = wanted
+    let rgba = Vec.filled<u8>(size * size * 4, 0)
+    if Host.crest(mut rgba, size.to_u32()) == 0 { return }
+    let _ = r.with_window(.Settings) { mut w =>
+        if !s.crest.is_none() { w.release_image(s.crest) }
+        s.crest = w.upload_image(rgba, size, size)
+    }
+    r.invalidate(.Settings)
+}
+
 fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: str) needs { Host, std.sys.Fs, ui.WindowHost } {
     let done = Applied { settings: s.settings.clone() }
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
     let smooth = false
+    let crest_of: (u64, u64) = (0, 0)
     while r.next(mut s, shell, draw, on) {
         loop {
             match Host.ui_event() {
@@ -228,6 +251,7 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
                 _ => {}
             }
         }
+        load_crest(mut r, mut s, mut crest_of)
         if r.find_slot(.Settings) is .Some(slot) {
             // Blood flows as well at 30 frames a second as at 240, for less work.
             if r.take_slot(slot) is .Some(window) {
