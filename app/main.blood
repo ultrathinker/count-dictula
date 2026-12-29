@@ -1,4 +1,4 @@
-/// Count Dictula lives in the tray. Its settings open from there; a small overlay shows what it hears.
+/// Count Dictula lives in the tray, or in the menu bar of a Mac. Its settings open from there; a small overlay shows what it hears.
 namespace dictula
 
 @derive(Copy, Eq, Show)
@@ -28,6 +28,8 @@ pub enum Msg {
     Words { text: str }
     Volume { percent: u32 }
     Autostart
+    /// Ask the system for a permission that is missing.
+    Allow
     /// The cross on the overlay, and the paper plane.
     Cancel
     Write
@@ -42,7 +44,11 @@ pub struct State {
     recording: bool = false
     /// The shortcut as text.
     shortcut: str = ""
-    /// The first is whatever Windows uses by default.
+    mac: bool = false
+    /// What the user still has to allow in the system's settings.
+    missing: u32 = 0
+    allow: bool = false
+    /// The first is whatever the system uses by default.
     mics: Vec<Mic> = []
     mic_names: Vec<str> = []
     mic_at: Option<u64> = .Some(0)
@@ -110,7 +116,8 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         sh.window_with(.Overlay, "Count Dictula is listening", ui.app.WindowSpec {
             kind: .OverlayHud {
                 size
-                origin: .Some(ui.app.Point { x: s.overlay_x - size.w * 0.5, y: s.overlay_y - size.h })
+                // A Mac counts from the bottom, to the lower edge of the window.
+                origin: .Some(ui.app.Point { x: s.overlay_x - size.w * 0.5, y: s.overlay_y - if s.mac { 0.0 } else { size.h } })
             }
         })
     }
@@ -137,7 +144,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         }
         .Record => s.recording = !s.recording
         .Open { menu } => if was != menu { s.menu = menu }
-        .Hold { index } => s.settings.hold = [dictula.core.HoldKey.Off, .RightCtrl, .RightAlt, .CapsLock, .Menu][index]
+        .Hold { index } => s.settings.hold = hold_keys(s.mac)[index]
         .Mouse { index } => s.settings.set_mouse([dictula.core.MouseButton.Off, .Back, .Forward, .Middle][index])
         .Enter { index } => s.settings.set_enter([dictula.core.MouseButton.Off, .Back, .Forward, .Middle][index])
         .Mic { index } => { s.settings.microphone = s.mics[index].id.clone(); s.mic_at = .Some(index) }
@@ -159,6 +166,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Words { text } => s.settings.words = move text
         .Volume { percent } => s.settings.volume = percent
         .Autostart => s.autostart = !s.autostart
+        .Allow => s.allow = true
         .Cancel => s.cancel = true
         .Write => s.write = true
     }
@@ -204,7 +212,7 @@ fn open_settings(mut s: State, folders: Folders) needs { Host, std.sys.Fs } {
     s.ready = []
     for i in 0..dictula.core.MODELS.len() { s.ready.push(model_file(folders, i).is_some()) }
     if Host.fetch_state() == FETCH_NONE { s.picks = places(s.settings) }
-    s.mics = [Mic { id: "", name: "Same as Windows" }]
+    s.mics = [Mic { id: "", name: if s.mac { "Same as macOS" } else { "Same as Windows" } }]
     for m in microphones() { s.mics.push(m.clone()) }
     s.mic_names = []
     s.mic_at = .None
@@ -231,6 +239,7 @@ struct Applied {
 fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<Board>>, file: str) needs { Host, std.sys.Fs } {
     if s.cancel { s.cancel = false; s.notice_until_ms = 0; Host.cancel() }
     if s.write { s.write = false; Host.write() }
+    if s.allow { s.allow = false; Host.permissions_ask() }
     if s.page { s.page = false; Host.open_page(dictula.core.MODELS_PAGE) }
     if s.fetch_stop { s.fetch_stop = false; Host.fetch_stop() }
     if s.fetch {
@@ -277,6 +286,7 @@ fn refresh(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mute
         done.model_arrived = true
     }
     s.fetch_state = fetched
+    s.missing = Host.permissions_missing()
     s.fetch_done = Host.fetch_done()
     let was = s.phase
     let news = false
@@ -295,7 +305,7 @@ fn refresh(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mute
     if s.phase != was || news {
         let at = Host.overlay_anchor()
         s.overlay_x = (at >> 32).to_u32().to_i32().to_f32()
-        s.overlay_y = (at & 0xFFFFFFFF).to_u32().to_i32().to_f32() - 28.0
+        s.overlay_y = (at & 0xFFFFFFFF).to_u32().to_i32().to_f32() + if s.mac { 28.0 } else { -28.0 }
     }
     if s.phase == .Listening && was != .Listening {
         s.meter = dictula.core.Meter {}
@@ -430,10 +440,10 @@ fn transcribe(folders: Folders, args: [str]) -> u8 needs { Host, Speech, std.sys
     0
 }
 
-/// The folder that `path` is in, with the backslash at its end.
+/// The folder that `path` is in, with the slash or backslash at its end.
 fn folder_of(path: str) -> str {
     let end = path.len()
-    while end > 0 && path.byte(end - 1) != 92 { end -= 1 }
+    while end > 0 && path.byte(end - 1) != 92 && path.byte(end - 1) != 47 { end -= 1 }
     path[0..end].clone()
 }
 
@@ -441,7 +451,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, Host, Speech, ui.WindowHost } {
         let buf: [u8; 1024] = [0; 1024]
         let len = Host.dir_app(mut buf)
-        let app = "${text_of(buf, len)}models\\"
+        let app = "${text_of(buf, len)}models/"
         let models_len = Host.dir_models(mut buf)
         let folders = Folders { app, data: text_of(buf, models_len) }
         let args = std.os.args()
@@ -464,7 +474,7 @@ pub fn main() -> u8 {
                 at += 1
                 file = args[at].clone()
                 separate = true
-                folders.data = "${folder_of(file)}models\\"
+                folders.data = "${folder_of(file)}models/"
             } else {
                 std.sys.Stdio.eprintln("usage: count-dictula [--tray] [--settings FILE.json] [--microphone FILE.wav] | --transcribe FILE.wav [LANGUAGES] | --quit")
                 return 2
@@ -482,8 +492,10 @@ pub fn main() -> u8 {
             _ => return 1
         }
         let saved = std.sys.Fs.read_text(file) ?? ""
-        let state = State { settings: dictula.core.Settings.parse(saved) }
-        let missing = false
+        let mac = Host.is_mac() != 0
+        let state = State { settings: dictula.core.Settings.parse(saved, mac), mac }
+        if Host.at_login() != 0 { in_tray = true }
+        let missing = Host.permissions_missing() != 0
         for i in places(state.settings) { if model_file(folders, dictula.core.LANGUAGES[i].model).is_none() { missing = true } }
         if saved.is_empty() || !in_tray || missing { open_settings(mut state, folders) }
         if saved.is_empty() {

@@ -1,0 +1,205 @@
+/* Dictates a recorded sentence into a window of its own, with real key presses. It takes the keyboard,
+ * the clipboard and the screen for a minute, so it is meant for a Mac that nobody is using.
+ * Arguments: the program, the folder for settings and pictures, the recording. */
+#import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
+
+static NSTextView *g_text;
+static NSTask *g_count;
+static NSString *g_folder;
+static int g_enters;
+static NSString *g_at_enter = @"";
+
+@interface TrialText : NSTextView
+@end
+@implementation TrialText
+- (void)keyDown:(NSEvent *)event {
+    if (event.keyCode == kVK_Return) {
+        g_enters++;
+        g_at_enter = [self.string copy];
+        return;
+    }
+    [super keyDown:event];
+}
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    if ((event.modifierFlags & NSEventModifierFlagCommand) && event.keyCode == kVK_ANSI_V) {
+        [self pasteAsPlainText:nil];
+        return YES;
+    }
+    return [super performKeyEquivalent:event];
+}
+@end
+
+static void picture(NSString *name) {
+    NSTask *task = [NSTask launchedTaskWithLaunchPath:@"/usr/sbin/screencapture" arguments:@[ @"-x", [g_folder stringByAppendingPathComponent:name] ]];
+    [task waitUntilExit];
+}
+
+static void check(bool ok, NSString *what) {
+    printf("%s: %s\n", ok ? "ok" : "FAILED", what.UTF8String);
+    fflush(stdout);
+    if (ok) return;
+    picture(@"failed.png");
+    [g_count terminate];
+    exit(1);
+}
+
+static bool wait_for(double seconds, bool (^done)(void)) {
+    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    while (end.timeIntervalSinceNow > 0) {
+        @autoreleasepool {
+            NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:0.02] inMode:NSDefaultRunLoopMode dequeue:YES];
+            if (event) [NSApp sendEvent:event];
+            if (done()) return true;
+        }
+    }
+    return false;
+}
+
+static void rest(double seconds) { wait_for(seconds, ^bool { return false; }); }
+
+static void post(CGKeyCode key, bool down, CGEventFlags flags) {
+    CGEventRef event = CGEventCreateKeyboardEvent(NULL, key, down);
+    CGEventSetFlags(event, flags);
+    CGEventPost(kCGHIDEventTap, event);
+    CFRelease(event);
+    usleep(8000);
+}
+
+static void press(CGKeyCode key) {
+    post(key, true, 0);
+    post(key, false, 0);
+}
+
+static void press_shortcut(void) { /* Control + Option + F9 */
+    const CGEventFlags control = kCGEventFlagMaskControl | 0x1, option = kCGEventFlagMaskAlternate | 0x20;
+    post(kVK_Control, true, control);
+    post(kVK_Option, true, control | option);
+    post(kVK_F9, true, control | option);
+    post(kVK_F9, false, control | option);
+    post(kVK_Option, false, control);
+    post(kVK_Control, false, 0);
+}
+
+static void click_forward(void) {
+    CGPoint at = {300, 300};
+    for (int down = 1; down >= 0; down--) {
+        CGEventRef event = CGEventCreateMouseEvent(NULL, down ? kCGEventOtherMouseDown : kCGEventOtherMouseUp, at, (CGMouseButton)4);
+        CGEventPost(kCGHIDEventTap, event);
+        CFRelease(event);
+    }
+}
+
+/* Whether the program shows its overlay, the only window it has at that height. */
+static bool listening(void) {
+    NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+    for (NSDictionary *window in windows) {
+        if ([window[(__bridge id)kCGWindowOwnerPID] intValue] != g_count.processIdentifier) continue;
+        CGRect bounds;
+        CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(__bridge id)kCGWindowBounds], &bounds);
+        if (bounds.size.width > 150) return true;
+    }
+    return false;
+}
+
+static bool written(void) { return [g_text.string containsString:@"write down every word"]; }
+
+int main(int argc, const char *argv[]) {
+    if (argc != 4) return 2;
+    @autoreleasepool {
+        NSString *program = @(argv[1]), *recording = @(argv[3]);
+        g_folder = @(argv[2]);
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp finishLaunching];
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(200, 400, 620, 260) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+        window.title = @"Count Dictula trial";
+        g_text = [[TrialText alloc] initWithFrame:window.contentView.bounds];
+        g_text.font = [NSFont systemFontOfSize:18];
+        [window.contentView addSubview:g_text];
+
+        /* Control + Option + F9 or the right Option key, and the text does not stay on the clipboard. */
+        NSString *settings = [g_folder stringByAppendingPathComponent:@"settings.json"];
+        [@"{\"shortcut\": 327800, \"hold\": \"RightAlt\", \"enter\": \"Forward\", \"keep\": false, \"volume\": 0, \"language\": \"ru,en\"}" writeToFile:settings atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        g_count = [[NSTask alloc] init];
+        g_count.launchPath = program;
+        g_count.arguments = @[ @"--tray", @"--settings", settings, @"--microphone", recording ];
+        [g_count launch];
+        rest(5);
+        check(g_count.running, @"the program runs");
+        [window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        [window makeFirstResponder:g_text];
+        check(wait_for(5, ^{ return (bool)(NSApp.active && window.keyWindow); }), @"the trial window has the keyboard");
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:@"something from before" forType:NSPasteboardTypeString];
+
+        press_shortcut();
+        check(wait_for(5, ^{ return listening(); }), @"the shortcut starts listening");
+        rest(2.5);
+        picture(@"listening.png");
+        rest(2);
+        check(NSApp.active && window.keyWindow, @"the overlay leaves the keyboard where it was");
+        press(kVK_Return);
+        check(wait_for(15, ^{ return written(); }), [NSString stringWithFormat:@"Enter writes the text, in the language that was spoken: %@", g_text.string]);
+        rest(1);
+        check(g_enters == 0, @"Enter itself does not reach the window");
+        check([[NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"something from before"], @"the clipboard has its old contents");
+        check(!listening(), @"the overlay is gone");
+
+        g_text.string = @"";
+        press_shortcut();
+        rest(3);
+        press(kVK_Escape);
+        check(!wait_for(3, ^{ return (bool)(g_text.string.length > 0); }), @"Esc forgets what was said");
+
+        const CGEventFlags right_option = kCGEventFlagMaskAlternate | 0x40;
+        post(kVK_RightOption, true, right_option);
+        rest(5);
+        post(kVK_RightOption, false, 0);
+        check(wait_for(15, ^{ return written(); }), @"holding the right Option key listens until it comes up");
+
+        g_text.string = @"";
+        press_shortcut();
+        rest(5);
+        press_shortcut();
+        check(wait_for(15, ^{ return written(); }), @"the shortcut stops and writes, too");
+        press(kVK_Return);
+        check(wait_for(3, ^{ return (bool)(g_enters == 1); }), @"afterwards Enter is an ordinary key");
+
+        click_forward();
+        check(wait_for(3, ^{ return (bool)(g_enters == 2); }), @"the mouse button presses Enter");
+
+        g_text.string = @"";
+        press_shortcut();
+        rest(5);
+        click_forward();
+        check(wait_for(15, ^{ return (bool)(g_enters == 3); }), @"while listening the mouse button writes and presses Enter");
+        check([g_at_enter containsString:@"write down every word"], @"the text is there before Enter");
+
+        g_text.string = @"";
+        press_shortcut();
+        rest(5);
+        press_shortcut();
+        click_forward();
+        check(wait_for(15, ^{ return (bool)(g_enters == 4); }), @"the mouse button right after the shortcut presses Enter");
+        check([g_at_enter containsString:@"write down every word"], @"and even then the text comes first");
+        rest(1);
+        check(g_enters == 4, @"each click is one Enter");
+        check(g_count.running, @"the program still runs");
+        [g_count terminate];
+        [g_count waitUntilExit];
+
+        /* Without --tray the settings open. */
+        g_count = [[NSTask alloc] init];
+        g_count.launchPath = program;
+        g_count.arguments = @[ @"--settings", settings, @"--microphone", recording ];
+        [g_count launch];
+        [window orderOut:nil];
+        check(wait_for(10, ^{ return listening(); }), @"the settings window opens");
+        rest(3);
+        picture(@"settings.png");
+        [g_count terminate];
+    }
+    return 0;
+}

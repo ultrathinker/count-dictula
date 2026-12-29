@@ -79,6 +79,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the compiler
+        run: |
+          scripts/mac/fetch-toolchain.sh
+          echo "$PWD/build/toolchain/blood" >> "$GITHUB_PATH"
+
+      - name: Get TinyASR and the model
+        run: scripts/mac/fetch-deps.sh
+
+      - name: Build TinyASR
+        run: scripts/mac/build-speech.sh
+
+      - name: Check
+        run: blood check --all-errors
+
+      - name: Test
+        run: blood test core
+
+      - name: Build
+        run: scripts/mac/build.sh
+
+      - name: Try dictation
+        run: scripts/mac/test-dictation.sh
+
+      - name: Pack the disk image
+        run: scripts/mac/package.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mac
+          path: |
+            dist/
+            build/trial/*.png
+          retention-days: 14
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build

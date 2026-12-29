@@ -5,6 +5,7 @@
 *.exe
 *.dll
 *.lib
+*.a
 *.obj
 *.pdb
 

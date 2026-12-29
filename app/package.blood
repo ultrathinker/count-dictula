@@ -1,4 +1,4 @@
-/// Count Dictula: offline voice typing for Windows.
+/// Count Dictula: offline voice typing for Windows and macOS.
 Package {
     name: "dictula"
     version: "0.1.0"
@@ -25,6 +25,14 @@ Package {
             lib_dirs: ["native/lib"]
             libs: ["tinyasr", "user32", "shell32", "ole32", "advapi32", "winmm", "propsys", "ntdll", "userenv", "ws2_32", "bcrypt", "winhttp", "synchronization"]
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+        macos: Link {
+            c_sources: ["native/host_mac.m", "native/fetch_mac.m", "native/ear.c"]
+            include_dirs: ["native"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            lib_dirs: ["native/lib"]
+            libs: ["tinyasr"]
+            frameworks: ["AppKit", "ApplicationServices", "AudioToolbox", "AVFoundation", "Carbon", "CoreAudio", "CoreGraphics", "ImageIO", "ServiceManagement"]
         }
     } }
 }

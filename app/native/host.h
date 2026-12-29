@@ -41,6 +41,16 @@ enum { DICTULA_MOD_CTRL = 1, DICTULA_MOD_SHIFT = 2, DICTULA_MOD_ALT = 4, DICTULA
 /* 0: started. 1: another copy is running and was asked to show its settings. 2: failed.
  * separate: run beside other copies, as a trial with settings of its own does. */
 int32_t dictula_host_start(int32_t separate);
+/* Whether the system opened the program because somebody logged in. Windows says so with --tray instead. */
+int32_t dictula_host_at_login(void);
+/* 1 on macOS. */
+int32_t dictula_is_mac(void);
+
+/* What the user still has to allow in the system's settings. Windows does not ask. */
+enum { DICTULA_NEEDS_MIC = 1, DICTULA_NEEDS_KEYS = 2 };
+uint32_t dictula_permissions_missing(void);
+/* Has the system ask for the first missing one, or opens its settings if it has asked before. */
+void dictula_permissions_ask(void);
 /* Asks a copy that is already running to quit and waits until it has. 0 if none is left. */
 int32_t dictula_host_quit_other(void);
 void dictula_host_stop(void);
@@ -74,7 +84,7 @@ void dictula_write(void);
 uint32_t dictula_mic_refresh(void);
 size_t dictula_mic_name(uint32_t index, uint8_t *out, size_t cap);
 size_t dictula_mic_id(uint32_t index, uint8_t *out, size_t cap);
-/* An empty id means the Windows default. 0 on success, otherwise the HRESULT. */
+/* An empty id means the system's default. 0 on success, otherwise the system's error code. */
 int32_t dictula_mic_open(const uint8_t *id, size_t id_len);
 /* 16 kHz mono samples; 0 when nothing arrived within timeout_ms, -1 when the device is gone. */
 int64_t dictula_mic_read(float *out, size_t cap, uint32_t timeout_ms);
@@ -89,8 +99,8 @@ void dictula_mic_pretend(const float *samples, size_t count);
 /* Plays 16-bit mono samples in the background. */
 void dictula_play(const int16_t *samples, size_t count, uint32_t rate);
 
-/* Puts text on the clipboard and, if paste is set, sends Ctrl+V. Unless keep is set, what was on the clipboard before comes back afterwards.
- * 0 on success. */
+/* Puts text on the clipboard and, if paste is set, sends Ctrl+V, or Command+V on
+ * macOS. Unless keep is set, what was on the clipboard before comes back afterwards. 0 on success. */
 int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t paste, int32_t keep);
 /* Presses Enter after so many milliseconds. */
 void dictula_press_enter(uint32_t after_ms);
@@ -99,12 +109,12 @@ void dictula_tray_state(uint32_t state);
 int32_t dictula_autostart_get(void);
 int32_t dictula_autostart_set(int32_t on);
 
-/* Folders, with a trailing backslash: the program's own, and the user's settings (created). */
+/* Folders, with a separator at the end: the program's own, and the user's settings (created). */
 size_t dictula_dir_app(uint8_t *out, size_t cap);
 size_t dictula_dir_settings(uint8_t *out, size_t cap);
-/* Where downloaded models are kept, ending with a backslash. The folder may not exist yet. */
+/* Where downloaded models are kept, with a separator at the end. The folder may not exist yet. */
 size_t dictula_dir_models(uint8_t *out, size_t cap);
-/* The language Windows speaks with the user, such as "de-DE". */
+/* The language the system speaks with the user, such as "de-DE". */
 size_t dictula_ui_language(uint8_t *out, size_t cap);
 /* Opens a web page in the browser. */
 void dictula_open_page(const uint8_t *url, size_t len);
@@ -133,9 +143,10 @@ uint32_t dictula_fetch_state(void);
 uint64_t dictula_fetch_done(void);
 /* Moves a file that is ready into out and forgets it. Returns its size, or 0 if there is none or it does not fit. */
 size_t dictula_fetch_take(uint8_t *out, size_t cap);
-/* Centre-bottom of the monitor in use, in 1/96 inch units: x in the upper half, y in the lower. */
+/* Centre-bottom of the monitor in use, in points: x in the upper half, y in the lower. Heights count
+ * down from the top on Windows and up from the bottom on macOS. */
 uint64_t dictula_overlay_anchor(void);
-/* Height of the main screen without the taskbar, in 1/96 inch units. */
+/* Height of the main screen without the taskbar or the Dock, in points. */
 uint32_t dictula_screen_height(void);
 /* The crest, `size` pixels square: straight-alpha RGBA. Returns the bytes written, or 0. */
 size_t dictula_crest(uint8_t *rgba, size_t cap, uint32_t size);

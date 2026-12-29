@@ -472,6 +472,11 @@ int32_t dictula_host_start(int32_t separate) {
     return g_host_window ? 0 : 2;
 }
 
+int32_t dictula_host_at_login(void) { return 0; }
+int32_t dictula_is_mac(void) { return 0; }
+uint32_t dictula_permissions_missing(void) { return 0; }
+void dictula_permissions_ask(void) {}
+
 void dictula_host_stop(void) {
     if (g_host_window) PostMessageW(g_host_window, WM_CLOSE, 0, 0);
     if (g_host_handle) {

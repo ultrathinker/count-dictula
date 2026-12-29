@@ -4,7 +4,7 @@ namespace dictula.core
 @derive(std.Json, Copy, Eq, Show)
 pub enum HoldKey { Off, RightCtrl, RightAlt, CapsLock, Menu }
 
-/// The Windows virtual key, or 0.
+/// The virtual key, numbered as on Windows, or 0. On a Mac `RightAlt` is right Option and `Menu` right Command.
 pub fn HoldKey.code(key: HoldKey) -> u32 {
     match key { .Off => 0, .RightCtrl => 0xA3, .RightAlt => 0xA5, .CapsLock => 0x14, .Menu => 0x5D }
 }
@@ -12,7 +12,7 @@ pub fn HoldKey.code(key: HoldKey) -> u32 {
 @derive(std.Json, Copy, Eq, Show)
 pub enum MouseButton { Off, Back, Forward, Middle }
 
-/// The Windows virtual key, or 0.
+/// The virtual key, numbered as on Windows, or 0.
 pub fn MouseButton.code(button: MouseButton) -> u32 {
     match button { .Off => 0, .Back => 5, .Forward => 6, .Middle => 4 }
 }
@@ -22,6 +22,8 @@ pub fn MouseButton.code(button: MouseButton) -> u32 {
 pub enum Overlay { Words, Voice, Off }
 
 const CTRL_ALT_SPACE: u32 = 0x50020
+/// On a Mac Control + Option + Space already changes the keyboard layout.
+const CTRL_SHIFT_SPACE: u32 = 0x30020
 
 @derive(std.Json, Eq, Show)
 pub struct Settings {
@@ -33,7 +35,7 @@ pub struct Settings {
     pub mouse: MouseButton = .Off
     /// Presses Enter. While listening it writes the text first.
     pub enter: MouseButton = .Off
-    /// Empty for the microphone Windows uses by default.
+    /// Empty for the microphone the system uses by default.
     pub microphone: str = ""
     /// The languages the user speaks: codes from `LANGUAGES`, separated by commas.
     pub language: str = "en"
@@ -48,11 +50,16 @@ pub struct Settings {
     pub words: str = ""
 }
 
+/// The settings to begin with. A MacBook has no right Control key.
+pub fn Settings.fresh(mac: bool) -> Settings {
+    if mac { Settings { shortcut: CTRL_SHIFT_SPACE, hold: .RightAlt } } else { Settings {} }
+}
+
 /// Settings from JSON. Anything missing gets its default, and so does everything if the text is damaged.
-pub fn Settings.parse(text: str) -> Settings {
-    let s = std.json.decode<Settings>(text) ?? Settings {}
+pub fn Settings.parse(text: str, mac: bool = false) -> Settings {
+    let s = std.json.decode<Settings>(text) ?? Settings.fresh(mac)
     if s.volume > 100 { s.volume = 100 }
-    if s.shortcut == 0 { s.shortcut = CTRL_ALT_SPACE }
+    if s.shortcut == 0 { s.shortcut = Settings.fresh(mac).shortcut }
     // The first versions wrote the name instead of the code.
     for l in LANGUAGES { if s.language == l.label { s.language = l.code.clone() } }
     let known: Vec<str> = []

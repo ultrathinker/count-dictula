@@ -9,6 +9,10 @@ pub const TRAY_IDLE: u32 = 0
 pub const TRAY_LISTENING: u32 = 1
 pub const TRAY_BUSY: u32 = 2
 
+/// Bits of `Host.permissions_missing`.
+pub const NEEDS_MIC: u32 = 1
+pub const NEEDS_KEYS: u32 = 2
+
 /// `Host.ornament` pictures.
 pub const DAMASK: u32 = 0
 pub const CORNER: u32 = 1
@@ -23,6 +27,10 @@ pub shareable extern service Host {
     fn start(separate: i32) -> i32 = "dictula_host_start"
     fn quit_other() -> i32 = "dictula_host_quit_other"
     fn stop() -> () = "dictula_host_stop"
+    fn at_login() -> i32 = "dictula_host_at_login"
+    fn is_mac() -> i32 = "dictula_is_mac"
+    fn permissions_missing() -> u32 = "dictula_permissions_missing"
+    fn permissions_ask() -> () = "dictula_permissions_ask"
     fn event_wait(timeout_ms: u32) -> u32 = "dictula_event_wait"
     fn event_wake() -> () = "dictula_event_wake"
     fn ui_event() -> u32 = "dictula_ui_event"

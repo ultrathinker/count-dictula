@@ -24,7 +24,6 @@ const SECTIONS: [u64; 4] = [4, 3, 4, 2]
 
 fn section_height(rows: u64) -> f32 { HEAD + rows.to_f32() * ROW + PAD * 2.0 }
 
-const HOLD_LABELS: [str; 5] = ["Off", "Right Ctrl", "Right Alt", "Caps Lock", "Menu key"]
 const MOUSE_LABELS: [str; 4] = ["Off", "Back button", "Forward button", "Middle button"]
 const OVERLAY_LABELS: [str; 3] = ["The words", "My voice", "Nothing"]
 
@@ -82,7 +81,21 @@ fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
     }
 }
 
-fn hold_index(k: dictula.core.HoldKey) -> u64 { match k { .Off => 0, .RightCtrl => 1, .RightAlt => 2, .CapsLock => 3, .Menu => 4 } }
+/// Caps Lock reports to a Mac only every second time, so it cannot be held there.
+fn hold_keys(mac: bool) -> Vec<dictula.core.HoldKey> {
+    if mac { [.Off, .RightAlt, .Menu, .RightCtrl] } else { [.Off, .RightCtrl, .RightAlt, .CapsLock, .Menu] }
+}
+
+fn hold_label(key: dictula.core.HoldKey, mac: bool) -> str {
+    match key {
+        .Off => "Off"
+        .RightCtrl => if mac { "Right Control" } else { "Right Ctrl" }
+        .RightAlt => if mac { "Right Option" } else { "Right Alt" }
+        .CapsLock => "Caps Lock"
+        .Menu => if mac { "Right Command" } else { "Menu key" }
+    }
+}
+
 fn mouse_index(b: dictula.core.MouseButton) -> u64 { match b { .Off => 0, .Back => 1, .Forward => 2, .Middle => 3 } }
 fn overlay_index(o: dictula.core.Overlay) -> u64 { match o { .Words => 0, .Voice => 1, .Off => 2 } }
 
@@ -119,7 +132,13 @@ fn page(s: State, mut v: ui.View<Msg>) {
                 v.text("slogan", "Offline voice typing, written in Blood", v.style(ui.Style { color: .Some(muted()) }))
             }
             v.space()
-            v.text("status", status(s), v.style(ui.Style { color: .Some(if s.phase == .Broken { rgb(0xFF6B78) } else { muted() }), pad: ui.Insets { left: 0.0, top: 34.0, right: 34.0, bottom: 0.0 } }))
+            if s.missing != 0 {
+                v.row("allow", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 30.0, right: 34.0, bottom: 0.0 } }) { mut v =>
+                    plain_button(mut v, "ask", if (s.missing & NEEDS_MIC) != 0 { "Allow the microphone" } else { "Allow the keys" }, .Allow)
+                }
+            } else {
+                v.text("status", status(s), v.style(ui.Style { color: .Some(if s.phase == .Broken { rgb(0xFF6B78) } else { muted() }), pad: ui.Insets { left: 0.0, top: 34.0, right: 34.0, bottom: 0.0 } }))
+            }
         }
     }
     let body = v.style(ui.Style { pad: ui.Insets { left: TUBE_W - 3.0, top: HEADER, right: 0.0, bottom: 0.0 } })
@@ -129,7 +148,13 @@ fn page(s: State, mut v: ui.View<Msg>) {
                 shortcut_key(mut v, s.shortcut, s.recording)
             }
             line(mut v, "hold", "Hold and talk", "") { mut v =>
-                pick_list(mut v, "hold", HOLD_LABELS, .Some(hold_index(st.hold)), s.menu == .Hold, 190.0, .Open(.Hold)) { i => .Hold(i) }
+                let labels: Vec<str> = []
+                let at: Option<u64> = .None
+                for key in hold_keys(s.mac) {
+                    if key == st.hold { at = .Some(labels.len()) }
+                    labels.push(hold_label(key, s.mac))
+                }
+                pick_list(mut v, "hold", labels, at, s.menu == .Hold, 190.0, .Open(.Hold)) { i => .Hold(i) }
             }
             line(mut v, "mouse", "Mouse button to talk", "click twice, or hold") { mut v =>
                 pick_list(mut v, "mouse", MOUSE_LABELS, .Some(mouse_index(st.mouse)), s.menu == .Mouse, 190.0, .Open(.Mouse)) { i => .Mouse(i) }
@@ -161,7 +186,7 @@ fn page(s: State, mut v: ui.View<Msg>) {
             line(mut v, "volume", "Sounds", if st.volume == 0 { "off" } else { "${st.volume}%" }) { mut v =>
                 blood_slider(mut v, "volume", "Volume of the sounds", st.volume, 300.0, s.focused) { p => .Volume(p) }
             }
-            toggle(mut v, "autostart", "Rise when Windows starts", s.autostart, .Autostart)
+            toggle(mut v, "autostart", if s.mac { "Rise when I log in" } else { "Rise when Windows starts" }, s.autostart, .Autostart)
         }
     }
 }

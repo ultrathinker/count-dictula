@@ -14,6 +14,14 @@ test "damaged settings become the defaults" {
     assert Settings.parse("{ not json") == Settings {}
 }
 
+test "a Mac begins with keys that every Mac has" {
+    let s = Settings.parse("", true)
+    assert s.hold == .RightAlt && s.shortcut == 0x30020
+    assert Settings.parse(r#"{"shortcut": 0}"#, true).shortcut == 0x30020
+    let kept = Settings { shortcut: 0x20041, hold: .Menu }
+    assert Settings.parse(kept.to_text(), true) == kept
+}
+
 test "impossible values are repaired" {
     let s = Settings.parse(r#"{"volume": 900, "shortcut": 0}"#)
     assert s.volume == 100 && s.shortcut == Settings {}.shortcut
