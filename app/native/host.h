@@ -46,6 +46,8 @@ void dictula_event_wake(void);
 uint32_t dictula_ui_event(void);
 /* Makes the window loop run now instead of at its next timer. */
 void dictula_ui_wake(void);
+/* Timers exact to a millisecond instead of sixteen, while something moves on screen. */
+void dictula_smooth(int32_t on);
 
 /* The shortcut starts and stops listening. The hold key, a virtual key or 0, listens while it is
  * down. Ctrl and Alt keep their usual work as a hold key; other keys do nothing else meanwhile.
@@ -57,6 +59,8 @@ uint32_t dictula_shortcut_recorded(void);
 size_t dictula_shortcut_name(uint32_t packed, uint8_t *out, size_t cap);
 /* Escape is swallowed and reported as CANCEL only while this is on. */
 void dictula_cancel_key(int32_t on);
+/* Reports DICTULA_EV_CANCEL, as if Escape had been pressed. */
+void dictula_cancel(void);
 
 /* Microphones. The list is a snapshot taken by dictula_mic_refresh. */
 uint32_t dictula_mic_refresh(void);
@@ -67,6 +71,10 @@ int32_t dictula_mic_open(const uint8_t *id, size_t id_len);
 /* 16 kHz mono samples; 0 when nothing arrived within timeout_ms, -1 when the device is gone. */
 int64_t dictula_mic_read(float *out, size_t cap, uint32_t timeout_ms);
 void dictula_mic_close(void);
+/* Loudness of the sound that came in since the last call: the mean square of every
+ * DICTULA_LEVEL_SAMPLES samples, oldest first. Safe to call from another thread than the rest. */
+enum { DICTULA_LEVEL_SAMPLES = 640 };
+size_t dictula_mic_levels(float *out, size_t cap);
 /* Plays this 16 kHz recording, at its own pace, whenever the microphone would be opened. */
 void dictula_mic_pretend(const float *samples, size_t count);
 

@@ -27,8 +27,3 @@ test "pauses and damaged events change nothing" {
     t.hear("")
     assert t.text() == "kept"
 }
-
-test "long text shows its end, from the start of a word" {
-    assert tail_of("short", 20) == "short"
-    assert tail_of("the quick brown fox jumps", 12) == "...fox jumps"
-}

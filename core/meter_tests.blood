@@ -1,0 +1,40 @@
+namespace dictula.core
+
+fn tone(gain: f32) -> f32 {
+    let out: Vec<f32> = []
+    for i in 0..640u64 { out.push(std.f32.sin(i.to_f32() * 0.2) * gain) }
+    mean_square(out)
+}
+
+test "full scale is about zero decibels, and no sound is far below" {
+    assert (decibels(tone(1.0)) + 3.0).abs() < 0.2
+    assert decibels(mean_square([0.0, 0.0])) < SILENCE_DB && decibels(mean_square([])) < SILENCE_DB
+}
+
+test "a voice fills the meter on loud and quiet microphones alike" {
+    for gain in [0.5f32, 0.05, 0.02] {
+        let m = Meter {}
+        let top: f32 = 0.0
+        for _ in 0..200u64 { top = m.level(tone(gain)) }
+        assert top > 0.6
+    }
+}
+
+test "silence and room noise leave it low" {
+    let m = Meter {}
+    for _ in 0..500u64 { assert m.level(tone(0.0008)) < 0.05 }
+    assert m.level(0.0) == 0.0
+}
+
+test "the strip moves evenly while sound arrives in bursts" {
+    let s = Strip {}
+    // 25 levels a second, but delivered two at a time; the screen shows 60 frames a second.
+    for frame in 0..600u64 {
+        if s.total + 2 <= frame * 25 / 60 { for _ in 0..2u64 { s.push(0.5) } }
+        let before = s.edge
+        s.advance(1.0 / 60.0, 25.0)
+        let step = s.edge - before
+        if frame > 120 { assert step > 0.35 && step < 0.5 && s.edge < s.total.to_f32() }
+    }
+    assert s.levels.len() <= 72
+}

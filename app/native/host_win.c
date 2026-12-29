@@ -73,12 +73,18 @@ void dictula_ui_wake(void) {
     if (g_ui_thread) PostThreadMessageW(g_ui_thread, WM_NULL, 0, 0);
 }
 
+void dictula_smooth(int32_t on) {
+    if (on) timeBeginPeriod(1);
+    else timeEndPeriod(1);
+}
+
 static void send_ui_event(uint32_t event) {
     queue_push(&g_ui_events, event);
     dictula_ui_wake();
 }
 
 void dictula_event_wake(void) { send_event(DICTULA_EV_WAKE); }
+void dictula_cancel(void) { send_event(DICTULA_EV_CANCEL); }
 uint32_t dictula_ui_event(void) { return queue_pop(&g_ui_events); }
 
 uint32_t dictula_event_wait(uint32_t timeout_ms) {
@@ -517,13 +523,34 @@ size_t dictula_mic_id(uint32_t index, uint8_t *out, size_t cap) {
     return index < g_mic_count ? to_utf8(g_mics[index].id, out, cap) : 0;
 }
 
+static float g_levels[128], g_level_sum;
+static size_t g_level_head, g_level_count, g_level_fill;
+
 static void ring_write(const float *samples, size_t n) { /* NULL: silence */
     EnterCriticalSection(&g_ring_lock);
-    for (size_t i = 0; i < n && g_ring_count < RING; i++) {
-        g_ring[(g_ring_head + g_ring_count++) % RING] = samples ? samples[i] : 0.0f;
+    for (size_t i = 0; i < n; i++) {
+        float x = samples ? samples[i] : 0.0f;
+        if (g_ring_count < RING) g_ring[(g_ring_head + g_ring_count++) % RING] = x;
+        g_level_sum += x * x;
+        if (++g_level_fill < DICTULA_LEVEL_SAMPLES) continue;
+        if (g_level_count < 128) g_levels[(g_level_head + g_level_count++) % 128] = g_level_sum / DICTULA_LEVEL_SAMPLES;
+        g_level_sum = 0.0f;
+        g_level_fill = 0;
     }
     LeaveCriticalSection(&g_ring_lock);
     SetEvent(g_mic_filled);
+}
+
+size_t dictula_mic_levels(float *out, size_t cap) {
+    if (!g_ring) return 0; /* the microphone was never opened */
+    size_t n = 0;
+    EnterCriticalSection(&g_ring_lock);
+    for (; n < cap && g_level_count > 0; g_level_count--) {
+        out[n++] = g_levels[g_level_head];
+        g_level_head = (g_level_head + 1) % 128;
+    }
+    LeaveCriticalSection(&g_ring_lock);
+    return n;
 }
 
 static DWORD WINAPI mic_thread(void *unused) {
@@ -605,6 +632,8 @@ int32_t dictula_mic_open(const uint8_t *id, size_t id_len) {
         if (!g_ring || !g_mic_filled) return (int32_t)E_OUTOFMEMORY;
     }
     g_ring_head = g_ring_count = 0;
+    g_level_head = g_level_count = g_level_fill = 0;
+    g_level_sum = 0.0f;
     g_mic_stop = g_mic_lost = 0;
     if (g_pretend) {
         g_mic_thread = CreateThread(NULL, 0, pretend_thread, NULL, 0, NULL);

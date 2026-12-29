@@ -9,8 +9,6 @@ pub struct Board {
     pub phase: Phase = .Loading
     /// Heard so far.
     pub text: str = ""
-    /// Loudness now, 0 to 1.
-    pub level: f32 = 0.0
     /// Something the user should know, shown for a moment.
     pub notice: str = ""
     pub notice_id: u64 = 0
@@ -25,20 +23,9 @@ fn notify(board: std.sync.Shared<std.sync.Mutex<Board>>, text: str) needs { Host
 }
 
 fn set_phase(board: std.sync.Shared<std.sync.Mutex<Board>>, phase: Phase) needs { Host } {
-    board.with_mutex { mut b => { b.phase = phase; b.level = 0.0 } }
+    board.with_mutex { mut b => { b.phase = phase } }
     Host.tray_state(match phase { .Listening => TRAY_LISTENING, .Writing => TRAY_BUSY, _ => TRAY_IDLE })
     Host.ui_wake()
-}
-
-/// Loudness of `pcm` as people hear it: 0 is a quiet room, 1 is speaking right at the microphone.
-fn loudness(pcm: [f32]) -> f32 {
-    if pcm.is_empty() { return 0.0 }
-    let sum: f32 = 0.0
-    for x in pcm { sum += x * x }
-    let rms = std.f32.sqrt(sum / pcm.len().to_f32())
-    let db = 20.0 * std.f32.log10(std.num.max(rms, 0.000001))
-    let level = std.num.clamp((db + 52.0) / 42.0, 0.0, 1.0)
-    level * level
 }
 
 fn now_ms() -> u64 { std.perf.now_ns() / 1_000_000 }
@@ -48,16 +35,15 @@ struct Recording {
     session: Option<Session> = .None
     heard: dictula.core.Transcript = dictula.core.Transcript {}
     /// The loudest moment, to tell a silent microphone from a silent person.
-    loudest: f32 = 0.0
+    loudest_db: f32 = -120.0
 }
 
 fn Recording.take(mut r: Recording, board: std.sync.Shared<std.sync.Mutex<Board>>, pcm: [f32]) needs { Host, Speech } {
     let .Some(session) = r.session else { return }
-    let level = loudness(pcm)
-    r.loudest = std.num.max(r.loudest, level)
+    r.loudest_db = std.num.max(r.loudest_db, dictula.core.decibels(dictula.core.mean_square(pcm)))
     r.heard.hear(events(Speech.push(session, pcm)))
     let text = r.heard.text()
-    board.with_mutex { mut b => { b.level = level; b.text = text.clone() } }
+    board.with_mutex { mut b => b.text = text.clone() }
     Host.ui_wake()
 }
 
@@ -86,7 +72,7 @@ fn finish(mut r: Recording, board: std.sync.Shared<std.sync.Mutex<Board>>, setti
     let text = r.heard.text()
     if text.trim().is_empty() {
         Host.play(dictula.core.Cue.Nothing.samples(settings.volume), dictula.core.RATE)
-        notify(board, if r.loudest < 0.02 { "The microphone is silent. Is it the right one?" } else { "No words heard" })
+        notify(board, if r.loudest_db < dictula.core.SILENCE_DB { "The microphone is silent. Is it the right one?" } else { "No words heard" })
     } else {
         Host.play(dictula.core.Cue.Stop.samples(settings.volume), dictula.core.RATE)
         let sent = Host.deliver(text.trim(), if settings.paste { 1 } else { 0 }, if settings.keep || !settings.paste { 1 } else { 0 })

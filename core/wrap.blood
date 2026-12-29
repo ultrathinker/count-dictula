@@ -1,0 +1,43 @@
+/// Breaks text into lines, so that the overlay can show the last few and let the rest float away.
+namespace dictula.core
+
+/// One line: the bytes `from..to` of the text.
+@derive(Copy, Eq, Show)
+pub struct Line { pub from: u64, pub to: u64 }
+
+/// Lines of at most `width`, broken at spaces. `measure` gives the width of a word, `space` is the
+/// width between two. A word wider than a line gets a line to itself. Adding words at the end
+/// never moves the lines before them.
+pub fn wrap(text: str, width: f32, space: f32, measure: |str| -> f32) -> Vec<Line> {
+    let lines: Vec<Line> = []
+    let line = Line { from: 0, to: 0 }
+    let used: f32 = 0.0
+    let at: u64 = 0
+    while at < text.len() {
+        while at < text.len() && is_blank(text.byte(at)) { at += 1 }
+        let from = at
+        while at < text.len() && !is_blank(text.byte(at)) { at += 1 }
+        if from == at { break }
+        let word = text[from..at].clone()
+        let w = measure(word)
+        if line.to > line.from && used + space + w <= width {
+            line.to = at
+            used += space + w
+        } else {
+            if line.to > line.from { lines.push(line) }
+            line = Line { from, to: at }
+            used = w
+        }
+    }
+    if line.to > line.from { lines.push(line) }
+    lines
+}
+
+fn is_blank(b: u8) -> bool { b == 32 || b == 10 || b == 13 || b == 9 }
+
+/// Minutes and seconds, as in `1:05`.
+pub fn clock(ms: u64) -> str {
+    let s = ms / 1000
+    let rest = s % 60
+    if rest < 10 { "${s / 60}:0$rest" } else { "${s / 60}:$rest" }
+}

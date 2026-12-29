@@ -159,14 +159,111 @@ pub fn blood_slider(mut v: ui.View<Msg>, key: str, label: str, percent: u32, wid
     }
 }
 
-/// How loud the voice was lately, as blood jumping in a row of vials.
-pub fn vials(mut v: ui.View<Msg>, levels: [f32]) {
-    let n = levels.len()
-    v.canvas("vials", ui.Size.new(n.to_f32() * 7.0, 40.0)) { mut c, _ =>
-        for i in 0..n {
-            let x = i.to_f32() * 7.0 + 3.5
-            let half = 1.0 + levels[i] * 15.0
-            rod(mut c, at(x, 20.0 - half), at(x, 20.0 + half), 4.4, ui.Color.mix_srgb(rgb(0x9E0B1E), rgb(0xFF3B4D), levels[i]))
+/// How loud the voice was lately, faint across the whole card, for the words to lie over. It moves
+/// from right to left; new sound rises and old sound sinks into the dark near the edges.
+pub fn voice(mut v: ui.View<Msg>, strip: dictula.core.Strip, width: f32, height: f32) {
+    let red = rgb(0xE11D2E)
+    v.canvas("voice", ui.Size.new(width, height)) { mut c, _ =>
+        let step: f32 = 10.0
+        let middle = height * 0.5 + 6.0
+        // A row of dots stands for silence, also before the first sound.
+        let whole = std.f32.floor(strip.edge)
+        let shift = (strip.edge - whole) * step
+        for i in 0..(width / step).to_u64() {
+            let x = width - 16.0 - i.to_f32() * step - shift
+            if x < 16.0 { break }
+            let back = strip.total.to_f32() - whole + i.to_f32()
+            let level: f32 = 0.0
+            if back >= 0.0 && back.to_u64() < strip.levels.len() { level = strip.levels[strip.levels.len() - 1 - back.to_u64()] }
+            let near = std.num.min((width - 16.0 - x) / 30.0, (x - 16.0) / 120.0)
+            let half = 1.0 + level * (height * 0.5 - 24.0) * std.num.clamp((width - 16.0 - x) / 24.0, 0.0, 1.0)
+            rod(mut c, at(x, middle - half), at(x, middle + half), 5.6, red.with_alpha(0.21 * std.num.clamp(near, 0.0, 1.0)))
         }
     }
+}
+
+/// A closed tube along the edge of a card.
+struct Loop { left: f32, top: f32, right: f32, bottom: f32, radius: f32 }
+
+const QUARTER: f32 = 1.5707964
+
+fn Loop.length(l: Loop) -> f32 {
+    (l.right - l.left + l.bottom - l.top - l.radius * 4.0) * 2.0 + l.radius * QUARTER * 4.0
+}
+
+fn on_circle(x: f32, y: f32, radius: f32, angle: f32) -> ui.canvas.Pt {
+    at(x + std.f32.cos(angle) * radius, y + std.f32.sin(angle) * radius)
+}
+
+/// The point `d` along the loop, clockwise from the start of the top edge, moved `out` from its middle.
+fn Loop.point(l: Loop, d: f32, out: f32) -> ui.canvas.Pt {
+    let r = l.radius
+    let across = l.right - l.left - r * 2.0
+    let down = l.bottom - l.top - r * 2.0
+    let bend = r * QUARTER
+    let rest = d - std.f32.floor(d / l.length()) * l.length()
+    if rest < across { return at(l.left + r + rest, l.top - out) }
+    rest -= across
+    if rest < bend { return on_circle(l.right - r, l.top + r, r + out, -QUARTER + rest / r) }
+    rest -= bend
+    if rest < down { return at(l.right + out, l.top + r + rest) }
+    rest -= down
+    if rest < bend { return on_circle(l.right - r, l.bottom - r, r + out, 0.0 + rest / r) }
+    rest -= bend
+    if rest < across { return at(l.right - r - rest, l.bottom + out) }
+    rest -= across
+    if rest < bend { return on_circle(l.left + r, l.bottom - r, r + out, QUARTER + rest / r) }
+    rest -= bend
+    if rest < down { return at(l.left - out, l.bottom - r - rest) }
+    on_circle(l.left + r, l.top + r, r + out, QUARTER * 2.0 + (rest - down) / r)
+}
+
+fn Loop.stroke(l: Loop, mut c: ui.canvas.Ctx, width: f32, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width, ink }
+    let r = l.radius
+    c.line(at(l.left + r, l.top), at(l.right - r, l.top), st)
+    c.line(at(l.right, l.top + r), at(l.right, l.bottom - r), st)
+    c.line(at(l.right - r, l.bottom), at(l.left + r, l.bottom), st)
+    c.line(at(l.left, l.bottom - r), at(l.left, l.top + r), st)
+    c.arc(at(l.right - r, l.top + r), r, -QUARTER, 0.0, st)
+    c.arc(at(l.right - r, l.bottom - r), r, 0.0, QUARTER, st)
+    c.arc(at(l.left + r, l.bottom - r), r, QUARTER, QUARTER * 2.0, st)
+    c.arc(at(l.left + r, l.top + r), r, QUARTER * 2.0, QUARTER * 3.0, st)
+}
+
+/// Blood running round the card in a thin glass tube. `flow` says how far it has come.
+pub fn artery(mut v: ui.View<Msg>, flow: f32, width: f32, height: f32) {
+    v.canvas("artery", ui.Size.new(width, height)) { mut c, _ =>
+        let l = Loop { left: 5.0, top: 5.0, right: width - 5.0, bottom: height - 5.0, radius: 22.0 }
+        let dark = rgb(0x8A0919)
+        l.stroke(mut c, 8.0, rgb(0x5A2A40))
+        l.stroke(mut c, 5.4, dark)
+        let length = l.length()
+        // Three bright waves with soft ends, steeper in front.
+        for wave in 0..3u64 {
+            let front = flow * 90.0 + length * wave.to_f32() / 3.0
+            for i in 0..26u64 {
+                let part = i.to_f32() / 25.0
+                let glow = if part < 0.25 { part * 4.0 } else { (1.0 - part) / 0.75 }
+                let d = front - i.to_f32() * 6.5
+                c.line(l.point(d, 0.0), l.point(d - 7.2, 0.0), ui.canvas.StrokeStyle { width: 5.4, ink: ui.Color.mix_srgb(dark, rgb(0xFF2E43), glow * glow * (3.0 - 2.0 * glow)) })
+            }
+        }
+        for i in 0..22u64 {
+            let d = flow * (34.0 + (i * 7 % 11).to_f32() * 5.0) + length * i.to_f32() / 22.0
+            let p = l.point(d, (i % 3).to_f32() * 1.3 - 1.3)
+            disc(mut c, p.x, p.y, 0.9 + (i % 4).to_f32() * 0.28, rgb(0xFFC2CA).with_alpha(0.9))
+        }
+    }
+}
+
+/// A drop of blood, its round part `radius` big around `x`, `y`.
+pub fn blood_drop(mut c: ui.canvas.Ctx, x: f32, y: f32, radius: f32, ink: ui.Color) {
+    disc(mut c, x, y, radius, ink)
+    c.tri_solid(at(x - radius * 0.9, y - radius * 0.44), at(x + radius * 0.9, y - radius * 0.44), at(x, y - radius * 2.2), ink, 0)
+}
+
+pub fn cross(mut c: ui.canvas.Ctx, x: f32, y: f32, arm: f32, ink: ui.Color) {
+    rod(mut c, at(x - arm, y - arm), at(x + arm, y + arm), 1.5, ink)
+    rod(mut c, at(x - arm, y + arm), at(x + arm, y - arm), 1.5, ink)
 }

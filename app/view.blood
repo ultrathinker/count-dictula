@@ -3,8 +3,8 @@ namespace dictula
 
 pub const SETTINGS_W: f32 = 640.0
 pub const SETTINGS_H: f32 = HEADER + 11.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE * 2.0
-pub const OVERLAY_W: f32 = 620.0
-pub const OVERLAY_H: f32 = 64.0
+pub const OVERLAY_W: f32 = 600.0
+pub const OVERLAY_H: f32 = 152.0
 
 const EDGE: f32 = 16.0
 const HEADER: f32 = 80.0
@@ -162,14 +162,62 @@ fn status(s: State) -> str {
     }
 }
 
+const LINE_H: f32 = 25.0
+const TEXT_X: f32 = 26.0
+const TEXT_W: f32 = OVERLAY_W - TEXT_X * 2.0
+
 pub fn draw_overlay(s: State, mut v: ui.View<Msg>) {
-    let pill = v.style(ui.Style {
-        corners: .Capsule, bg: .Some(rgb(0x1A0A12).with_alpha(0.95)), border_w: 1.5
-        border: .Some(if s.phase == .Listening { rgb(0xE11D2E) } else { rgb(0x6B2A42) }), pad: ui.Insets.xy(22.0, 0.0), clip_children: true
-    })
-    let words = if s.notice_until_ms > 0 { s.notice.clone() } else if s.phase == .Writing && s.text.is_empty() { "..." } else if s.text.is_empty() || !s.settings.live { "Speak..." } else { dictula.core.tail_of(s.text, 56) }
-    v.row("pill", ui.Box { h: .Fill, align: .Center, gap: 16.0, style: pill }) { mut v =>
-        vials(mut v, s.levels)
-        v.text("words", words, v.style(ui.Style { color: .Some(if s.text.is_empty() { muted() } else { ink() }), font: ui.Font.sized(15.0, ui.FACE_REGULAR) }))
+    let card = v.style(ui.Style { radius: 27.0, bg: .Some(rgb(0x1F0911).with_alpha(0.95)), clip_children: true })
+    v.stack("card", ui.Box { h: .Fill, style: card }) { mut v =>
+        voice(mut v, s.voice, OVERLAY_W, OVERLAY_H)
+        artery(mut v, s.flow, OVERLAY_W, OVERLAY_H)
+        spoken(s, mut v)
+        header(s, mut v)
+    }
+}
+
+/// The last three lines. Older ones float up and fade, the way they came.
+fn spoken(s: State, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(16.5, ui.FACE_REGULAR)
+    let notice = s.notice_until_ms > 0
+    let empty = !notice && s.text.is_empty()
+    let text = if notice { s.notice.clone() } else if empty { "Speak..." } else { s.text.clone() }
+    let space = v.measure_text("a a", font) - v.measure_text("aa", font)
+    let lines = dictula.core.wrap(text, TEXT_W, space) { word => v.measure_text(word, font) }
+    let hidden = if lines.len() > 3 { (lines.len() - 3).to_f32() } else { 0.0 }
+    let up = std.num.max(v.spring("up", hidden, motion.GLIDE), 0.0)
+    // There is room for two more lines above the three, where they fade.
+    let first = if up >= 1.0 { std.f32.floor(up).to_u64() - 1 } else { 0 }
+    let top = (2.0 + first.to_f32() - up) * LINE_H
+    let area = v.style(ui.Style { pad: ui.Insets { left: TEXT_X, top: OVERLAY_H - 18.0 - LINE_H * 5.0 + top, right: 0.0, bottom: 0.0 } })
+    v.col("spoken", ui.Box { h: .Fill, style: area }) { mut v =>
+        for i in first..lines.len() {
+            let y = 2.0 + i.to_f32() - up
+            let shown = std.num.clamp((y - 0.75) / 1.25, 0.0, 1.0)
+            let look = v.style(ui.Style { color: .Some(if empty { muted() } else { ink() }), font, opacity: shown * shown })
+            v.row("line$i", ui.Box { h: .Fixed { pt: LINE_H }, align: .Center }) { mut v =>
+                v.text("text", text[lines[i].from..lines[i].to], look)
+            }
+        }
+    }
+}
+
+/// A beating drop on the left, the time and a cross on the right.
+fn header(s: State, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { pad: ui.Insets { left: TEXT_X - 2.0, top: 13.0, right: 16.0, bottom: 0.0 } })
+    v.row("header", ui.Box { h: .Fixed { pt: 39.0 }, align: .Center, gap: 10.0, style: bar }) { mut v =>
+        let beat = 0.5 + 0.5 * std.f32.sin(s.flow * 4.0)
+        let color = if s.phase == .Writing { rgb(0xC9A227) } else { ui.Color.mix_srgb(rgb(0xA30D20), rgb(0xFF3B4D), beat) }
+        v.canvas("drop", ui.Size.new(14.0, 20.0)) { mut c, _ => blood_drop(mut c, 7.0, 12.0, 5.0, color) }
+        v.space()
+        if s.phase == .Listening {
+            v.text("time", dictula.core.clock(now_ms() - s.started_ms), v.style(ui.Style { color: .Some(muted()), font: ui.Font { size_pt: 12.5, tabular_digits: true } }))
+        }
+        v.stack("close", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 } }) { mut v =>
+            let round = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(0x4A1626).with_alpha(0.8)), hover_bg: .Some(rgb(0xA30D20)), pad: ui.Insets.zero() })
+            v.button_box("cancel", "", .Fill, .Fill, round, .Cancel)
+            v.describe_label("Cancel")
+            v.canvas("cross", ui.Size.new(24.0, 24.0)) { mut c, _ => cross(mut c, 12.0, 12.0, 3.6, ink()) }
+        }
     }
 }

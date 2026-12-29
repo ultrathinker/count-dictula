@@ -53,20 +53,3 @@ pub fn Transcript.hear(mut t: Transcript, events: str) {
 
 /// Everything heard, as it stands.
 pub fn Transcript.text(t: Transcript) -> str { "${t.settled}${t.guess}" }
-
-/// The end of `text`, at most `max` characters, starting at a word: what fits on screen.
-pub fn tail_of(text: str, max: u64) -> str {
-    let chars: u64 = 0
-    for _ in text.chars() { chars += 1 }
-    if chars <= max { return text.clone() }
-    let skip = chars - max
-    let at: u64 = 0
-    let seen: u64 = 0
-    while seen < skip {
-        at = text.floor_char_boundary(at) + std.text.decode_char(text, at).len
-        seen += 1
-    }
-    let rest = text[at..text.len()]
-    let space = rest.find(" ") ?? 0
-    "...${rest[space..rest.len()].trim()}"
-}

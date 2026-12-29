@@ -1,0 +1,38 @@
+namespace dictula.core
+
+/// Lines of `text` when every byte is one unit wide.
+fn lines_of(text: str, width: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    let lines = wrap(text, width, 1.0) { w => w.len().to_f32() }
+    for l in lines { out.push(text[l.from..l.to].clone()) }
+    out
+}
+
+test "words fill a line and then the next" {
+    assert lines_of("one two three four", 9.0) == ["one two", "three", "four"]
+    assert lines_of("one two three four", 13.0) == ["one two three", "four"]
+}
+
+test "nothing to show gives no lines" {
+    assert lines_of("", 10.0).is_empty()
+    assert lines_of("  \n ", 10.0).is_empty()
+}
+
+test "a long word stands alone, and blanks do not count" {
+    assert lines_of("a  extraordinarily\nb c", 6.0) == ["a", "extraordinarily", "b c"]
+}
+
+test "more words never move earlier lines" {
+    let text = "the count listens and the count writes and nobody has to touch a key tonight"
+    let full = lines_of(text, 17.0)
+    for end in 1..text.len() {
+        let part = lines_of(text[0..end], 17.0)
+        for i in 0..part.len() {
+            if i + 1 < part.len() { assert part[i] == full[i] }
+        }
+    }
+}
+
+test "the clock shows minutes and seconds" {
+    assert clock(0) == "0:00" && clock(13_900) == "0:13" && clock(65_000) == "1:05" && clock(600_000) == "10:00"
+}

@@ -1,0 +1,62 @@
+/// How loud the voice looks. Microphones differ a lot, so the meter measures against the loudest
+/// sound it heard lately rather than against full scale.
+namespace dictula.core
+
+/// Quieter than this all along means that the microphone gives no sound at all.
+pub const SILENCE_DB: f32 = -62.0
+
+const RANGE_DB: f32 = 30.0
+/// Room noise must not fill the meter, however quiet the microphone is.
+const QUIETEST_REFERENCE_DB: f32 = -40.0
+
+pub struct Meter {
+    reference_db: f32 = -34.0
+}
+
+pub fn mean_square(pcm: [f32]) -> f32 {
+    if pcm.is_empty() { return 0.0 }
+    let sum: f32 = 0.0
+    for x in pcm { sum += x * x }
+    sum / pcm.len().to_f32()
+}
+
+/// Loudness in decibels below full scale.
+pub fn decibels(mean_square: f32) -> f32 {
+    10.0 * std.f32.log10(std.num.max(mean_square, 0.000000000001))
+}
+
+/// The height to show for the next piece of sound, 0 to 1.
+pub fn Meter.level(mut m: Meter, mean_square: f32) -> f32 {
+    let db = decibels(mean_square)
+    m.reference_db = std.num.max(std.num.max(m.reference_db - 0.04, db), QUIETEST_REFERENCE_DB)
+    let part = std.num.clamp((db - m.reference_db + RANGE_DB) / RANGE_DB, 0.0, 1.0)
+    part * part
+}
+
+/// A strip of the latest levels that moves at an even speed, though the sound arrives in bursts.
+pub struct Strip {
+    pub levels: Vec<f32> = []
+    /// How many levels came in all; the last of them is the last in `levels`.
+    pub total: u64 = 0
+    /// The level at the right edge, counted like `total`. It moves smoothly.
+    pub edge: f32 = 0.0
+}
+
+const STRIP_LENGTH: u64 = 72
+/// How far the edge stays behind the newest level, so that it never runs out of them.
+const STRIP_LAG: f32 = 2.5
+
+pub fn Strip.push(mut s: Strip, level: f32) {
+    s.levels.push(level)
+    s.total += 1
+    if s.levels.len() > STRIP_LENGTH { let _ = s.levels.remove(0) ?? 0.0 }
+}
+
+/// Moves on by `passed` seconds, when `rate` levels arrive in a second.
+pub fn Strip.advance(mut s: Strip, passed: f32, rate: f32) {
+    let ahead = s.total.to_f32() - STRIP_LAG
+    let next = s.edge + passed * rate
+    // Small differences between the two clocks are taken up slowly, where nobody sees it.
+    next += (ahead - next) * std.num.min(passed * 3.0, 1.0)
+    s.edge = std.num.max(s.edge, next)
+}

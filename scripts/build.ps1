@@ -1,7 +1,9 @@
-# Builds Count Dictula into build\app, ready to run. Run fetch-deps.ps1 and build-speech.ps1 first.
+# Builds Count Dictula into build\app, or another folder of build, ready to run.
+# Run fetch-deps.ps1 and build-speech.ps1 first.
+param([string]$Folder = 'app')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$out = Join-Path $root 'build\app'
+$out = Join-Path $root "build\$Folder"
 New-Item -ItemType Directory -Force (Join-Path $out 'models') | Out-Null
 Push-Location $root
 try {

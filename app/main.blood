@@ -23,6 +23,8 @@ pub enum Msg {
     Words { text: str }
     Volume { percent: u32 }
     Autostart
+    /// The cross on the overlay.
+    Cancel
 }
 
 pub struct State {
@@ -41,7 +43,13 @@ pub struct State {
     autostart: bool = false
     phase: Phase = .Loading
     text: str = ""
-    levels: Vec<f32> = []
+    meter: dictula.core.Meter = dictula.core.Meter {}
+    voice: dictula.core.Strip = dictula.core.Strip {}
+    /// How far the blood around the overlay has run. It runs faster while somebody speaks.
+    flow: f32 = 0.0
+    looked_ns: u64 = 0
+    started_ms: u64 = 0
+    cancel: bool = false
     notice: str = ""
     notice_id: u64 = 0
     /// The overlay shows `notice` until then; 0 when there is none.
@@ -52,8 +60,13 @@ pub struct State {
     overlay_y: f32 = 0.0
 }
 
-const LEVELS: u64 = 14
+/// Levels in a second: 16000 samples, 640 to a level.
+const LEVEL_RATE: f32 = 25.0
 const NOTICE_MS: u64 = 3500
+
+fn State.overlay_shown(s: State) -> bool {
+    s.notice_until_ms > 0 || (s.settings.live && (s.phase is .Listening | .Writing))
+}
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.settings_open {
@@ -61,13 +74,11 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         sh.on_close(.CloseSettings)
         sh.on_change { w => .Focus { on: w.focused } }
     }
-    let show = s.notice_until_ms > 0 || (s.settings.live && (s.phase is .Listening | .Writing))
-    if show {
+    if s.overlay_shown() {
         sh.window_with(.Overlay, "Count Dictula is listening", ui.app.WindowSpec {
             kind: .OverlayHud {
                 size: ui.Size.new(OVERLAY_W, OVERLAY_H)
                 origin: .Some(ui.app.Point { x: s.overlay_x, y: s.overlay_y })
-                ignores_mouse: true
             }
         })
     }
@@ -98,6 +109,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Words { text } => s.settings.words = move text
         .Volume { percent } => s.settings.volume = percent
         .Autostart => s.autostart = !s.autostart
+        .Cancel => s.cancel = true
     }
 }
 
@@ -127,6 +139,7 @@ struct Applied {
 
 /// Carries out what the user changed in the window.
 fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<Board>>, file: str) needs { Host, std.sys.Fs } {
+    if s.cancel { s.cancel = false; s.notice_until_ms = 0; Host.cancel() }
     if s.recording != done.recording {
         done.recording = s.recording
         Host.shortcut_record(if s.recording { 1 } else { 0 })
@@ -155,12 +168,10 @@ fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<
 /// Copies the listening thread's news into the windows' state.
 fn refresh(mut s: State, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { Host } {
     let was = s.phase
-    let level: f32 = 0.0
     let news = false
     board.with_mutex { mut b =>
         s.phase = b.phase
         if s.text != b.text { s.text = b.text.clone() }
-        level = b.level
         if b.notice_id != s.notice_id {
             s.notice_id = b.notice_id
             s.notice = b.notice.clone()
@@ -173,12 +184,24 @@ fn refresh(mut s: State, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { 
         let at = Host.overlay_anchor()
         s.overlay_x = (at >> 32).to_u32().to_i32().to_f32() - OVERLAY_W * 0.5
         s.overlay_y = (at & 0xFFFFFFFF).to_u32().to_i32().to_f32() - OVERLAY_H - 28.0
-        s.levels = Vec.filled<f32>(LEVELS, 0.0)
     }
-    if s.phase == .Listening && s.levels.len() == LEVELS {
-        for i in 1..LEVELS { s.levels[i - 1] = s.levels[i] }
-        s.levels[LEVELS - 1] = level
+    if s.phase == .Listening && was != .Listening {
+        s.meter = dictula.core.Meter {}
+        s.voice = dictula.core.Strip {}
+        s.started_ms = now_ms()
     }
+    let now = std.perf.now_ns()
+    let passed = std.num.min(now - s.looked_ns, 100_000_000).to_f32() / 1_000_000_000.0
+    s.looked_ns = now
+    let pace: f32 = 1.0
+    if s.phase == .Listening {
+        let sound: [f32; 32] = [0.0; 32]
+        let n = Host.mic_levels(mut sound)
+        for i in 0..n { s.voice.push(s.meter.level(sound[i])) }
+        s.voice.advance(passed, LEVEL_RATE)
+        if !s.voice.levels.is_empty() { pace += s.voice.levels[s.voice.levels.len() - 1] }
+    }
+    s.flow += passed * pace
 }
 
 fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: str) needs { Host, std.sys.Fs, ui.WindowHost } {
@@ -186,6 +209,7 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
+    let smooth = false
     while r.next(mut s, shell, draw, on) {
         loop {
             match Host.ui_event() {
@@ -207,11 +231,14 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
                 r.restore_slot(slot, move window)
             }
         }
+        let was = s.phase
         refresh(mut s, board)
         apply(mut s, mut done, board, file)
-        // Asleep until something happens, except while a notice or a new volume waits for its time.
-        r.set_idle_wait_ms(if s.notice_until_ms > 0 || done.volume_changed_ms > 0 { 100 } else { 60_000 })
-        r.invalidate_all()
+        // Asleep until something happens, except while the overlay moves or a new volume settles.
+        let moving = s.overlay_shown()
+        if moving != smooth { smooth = moving; Host.smooth(if moving { 1 } else { 0 }) }
+        r.set_idle_wait_ms(if moving { 8 } else if done.volume_changed_ms > 0 { 100 } else { 60_000 })
+        if moving && s.phase == was { r.invalidate(.Overlay) } else { r.invalidate_all() }
     }
 }
 
@@ -261,21 +288,36 @@ pub fn main() -> u8 {
         let args = std.os.args()
         if args.len() > 1 && args[0] == "--transcribe" { return transcribe(dir, args) }
         // `--microphone FILE.wav` hears a recording instead of the microphone, to try the program out.
-        if args.len() > 1 && args[0] == "--microphone" {
-            let .Some(pcm) = recording_from(args[1]) else { return 1 }
-            Host.mic_pretend(pcm)
+        // Anything unexpected ends the program: it must never listen to the room by mistake.
+        let folder: [u8; 1024] = [0; 1024]
+        let folder_len = Host.dir_settings(mut folder)
+        let file = "${text_of(folder, folder_len)}settings.json"
+        let in_tray = false
+        let at: u64 = 0
+        while at < args.len() {
+            if args[at] == "--tray" {
+                in_tray = true
+            } else if args[at] == "--microphone" && at + 1 < args.len() {
+                at += 1
+                let .Some(pcm) = recording_from(args[at]) else { return 1 }
+                Host.mic_pretend(pcm)
+            } else if args[at] == "--settings" && at + 1 < args.len() {
+                at += 1
+                file = args[at].clone()
+            } else {
+                std.sys.Stdio.eprintln("usage: count-dictula [--tray] [--settings FILE.json] [--microphone FILE.wav] | --transcribe FILE.wav [en|ru|uk]")
+                return 2
+            }
+            at += 1
         }
         match Host.start() {
             0 => {}
             1 => return 0
             _ => return 1
         }
-        let folder: [u8; 1024] = [0; 1024]
-        let folder_len = Host.dir_settings(mut folder)
-        let file = "${text_of(folder, folder_len)}settings.json"
         let saved = std.sys.Fs.read_text(file) ?? ""
         let state = State { settings: dictula.core.Settings.parse(saved) }
-        if saved.is_empty() || !(args.len() > 0 && args[0] == "--tray") { open_settings(mut state) }
+        if saved.is_empty() || !in_tray { open_settings(mut state) }
         let board = std.sync.Shared.new_mutex(Board { settings: state.settings.clone() })
         scope {
             let task = fork {
