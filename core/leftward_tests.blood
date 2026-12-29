@@ -1,8 +1,5 @@
 namespace dictula.core
 
-/// The word on the screen without its joiners.
-fn bare_mirrored(word: str) -> str { mirrored(word).replace("\u{200D}", "").replace("\u{200C}", "") }
-
 test "the first letter tells the direction" {
     assert is_right_to_left("\u{201C}\u{645}\u{631}\u{62D}\u{628}\u{627} Count") && is_right_to_left("1 \u{5E9}") == false
     assert !is_right_to_left("Count \u{645}\u{631}\u{62D}\u{628}\u{627}") && !is_right_to_left("") && !is_right_to_left("\u{661}")
@@ -20,15 +17,33 @@ test "numbers and Latin words keep their order" {
     assert mirrored("\u{5D1}-15%") == "%15-\u{5D1}"
 }
 
-test "Arabic letters keep the shapes they have between their neighbours" {
-    // seen, lam, alef, meem: lam and alef are one sign, and meem stands alone after alef.
-    assert mirrored("\u{633}\u{644}\u{627}\u{645}") == "\u{645}\u{200C}\u{200D}\u{644}\u{627}\u{200C}\u{633}\u{200D}\u{200C}"
+test "Arabic letters take the shapes they have between their neighbours" {
+    // seen, lam, alef, meem: lam and alef are one sign, and meem stands alone after it.
+    assert mirrored("\u{633}\u{644}\u{627}\u{645}") == "\u{FEE1}\u{FEFC}\u{FEB3}"
     // beh, yeh, teh: the one in the middle is joined on both sides.
-    assert mirrored("\u{628}\u{64A}\u{62A}") == "\u{200D}\u{62A}\u{200C}\u{200D}\u{64A}\u{200D}\u{200C}\u{628}\u{200D}\u{200C}"
-    // dal never touches the letter after it.
-    assert mirrored("\u{62F}\u{628}") == "\u{628}\u{200C}\u{62F}\u{200C}"
+    assert mirrored("\u{628}\u{64A}\u{62A}") == "\u{FE96}\u{FEF4}\u{FE91}"
+    // dal never touches the letter after it, and hamza touches nobody.
+    assert mirrored("\u{62F}\u{628}") == "\u{FE8F}\u{FEA9}" && mirrored("\u{628}\u{621}") == "\u{FE80}\u{FE8F}"
 }
 
-test "nothing is lost on the way" {
-    assert bare_mirrored("\u{627}\u{644}\u{628}\u{64E}\u{64A}\u{62A}\u{61F}") == "\u{61F}\u{62A}\u{64A}\u{628}\u{64E}\u{644}\u{627}"
+test "a vowel sign does not part letters and stays on its own" {
+    assert mirrored("\u{628}\u{64E}\u{64A}\u{62A}\u{61F}") == "\u{61F}\u{FE96}\u{FEF4}\u{FE91}\u{64E}"
+}
+
+test "Persian and Urdu letters have shapes too" {
+    // peh, gaf, farsi yeh
+    assert mirrored("\u{67E}\u{6AF}\u{6CC}") == "\u{FBFD}\u{FB95}\u{FB58}"
+}
+
+test "every shape belongs to one letter" {
+    for i in 0..SHAPES.len() {
+        assert SHAPES[i][1] != 0 && (SHAPES[i][3] == 0) == (SHAPES[i][4] == 0)
+        for k in 0..i { assert SHAPES[k][0] != SHAPES[i][0] }
+    }
+}
+
+test "alef before lam is not melted into one sign" {
+    // ghain, alef, lam, yeh
+    assert mirrored_pieces("\u{63A}\u{627}\u{644}\u{64A}") == ["\u{FEF2}\u{FEDF}", "\u{FE8E}\u{FECF}"]
+    assert mirrored_pieces("\u{633}\u{644}\u{627}\u{645}").len() == 1 && mirrored_pieces("").is_empty()
 }

@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.1.0]
+## [0.1.0] - 2026-12-29
 
 The first release.
 
@@ -17,3 +17,6 @@ The first release.
 - Your own names and terms
 - An overlay with the words, only the voice, or none
 - An installer that needs no administrator rights
+
+[Unreleased]: https://github.com/ultrathinker/count-dictula/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ultrathinker/count-dictula/releases/tag/v0.1.0

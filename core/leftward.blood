@@ -1,8 +1,96 @@
 /// Hebrew and Arabic words for a screen that can only draw from left to right.
 namespace dictula.core
 
-const JOINER: std.text.Char = 0x200D
-const NON_JOINER: std.text.Char = 0x200C
+/// Arabic letters and their shapes: alone, after a letter that reaches out, before a letter, and
+/// between two. 0 where there is none: such a letter never touches the next one.
+const SHAPES: [[std.text.Char; 5]; 77] = [
+    [0x621, 0xFE80, 0, 0, 0]
+    [0x622, 0xFE81, 0xFE82, 0, 0]
+    [0x623, 0xFE83, 0xFE84, 0, 0]
+    [0x624, 0xFE85, 0xFE86, 0, 0]
+    [0x625, 0xFE87, 0xFE88, 0, 0]
+    [0x626, 0xFE89, 0xFE8A, 0xFE8B, 0xFE8C]
+    [0x627, 0xFE8D, 0xFE8E, 0, 0]
+    [0x628, 0xFE8F, 0xFE90, 0xFE91, 0xFE92]
+    [0x629, 0xFE93, 0xFE94, 0, 0]
+    [0x62A, 0xFE95, 0xFE96, 0xFE97, 0xFE98]
+    [0x62B, 0xFE99, 0xFE9A, 0xFE9B, 0xFE9C]
+    [0x62C, 0xFE9D, 0xFE9E, 0xFE9F, 0xFEA0]
+    [0x62D, 0xFEA1, 0xFEA2, 0xFEA3, 0xFEA4]
+    [0x62E, 0xFEA5, 0xFEA6, 0xFEA7, 0xFEA8]
+    [0x62F, 0xFEA9, 0xFEAA, 0, 0]
+    [0x630, 0xFEAB, 0xFEAC, 0, 0]
+    [0x631, 0xFEAD, 0xFEAE, 0, 0]
+    [0x632, 0xFEAF, 0xFEB0, 0, 0]
+    [0x633, 0xFEB1, 0xFEB2, 0xFEB3, 0xFEB4]
+    [0x634, 0xFEB5, 0xFEB6, 0xFEB7, 0xFEB8]
+    [0x635, 0xFEB9, 0xFEBA, 0xFEBB, 0xFEBC]
+    [0x636, 0xFEBD, 0xFEBE, 0xFEBF, 0xFEC0]
+    [0x637, 0xFEC1, 0xFEC2, 0xFEC3, 0xFEC4]
+    [0x638, 0xFEC5, 0xFEC6, 0xFEC7, 0xFEC8]
+    [0x639, 0xFEC9, 0xFECA, 0xFECB, 0xFECC]
+    [0x63A, 0xFECD, 0xFECE, 0xFECF, 0xFED0]
+    [0x641, 0xFED1, 0xFED2, 0xFED3, 0xFED4]
+    [0x642, 0xFED5, 0xFED6, 0xFED7, 0xFED8]
+    [0x643, 0xFED9, 0xFEDA, 0xFEDB, 0xFEDC]
+    [0x644, 0xFEDD, 0xFEDE, 0xFEDF, 0xFEE0]
+    [0x645, 0xFEE1, 0xFEE2, 0xFEE3, 0xFEE4]
+    [0x646, 0xFEE5, 0xFEE6, 0xFEE7, 0xFEE8]
+    [0x647, 0xFEE9, 0xFEEA, 0xFEEB, 0xFEEC]
+    [0x648, 0xFEED, 0xFEEE, 0, 0]
+    [0x649, 0xFEEF, 0xFEF0, 0xFBE8, 0xFBE9]
+    [0x64A, 0xFEF1, 0xFEF2, 0xFEF3, 0xFEF4]
+    [0x671, 0xFB50, 0xFB51, 0, 0]
+    [0x677, 0xFBDD, 0, 0, 0]
+    [0x679, 0xFB66, 0xFB67, 0xFB68, 0xFB69]
+    [0x67A, 0xFB5E, 0xFB5F, 0xFB60, 0xFB61]
+    [0x67B, 0xFB52, 0xFB53, 0xFB54, 0xFB55]
+    [0x67E, 0xFB56, 0xFB57, 0xFB58, 0xFB59]
+    [0x67F, 0xFB62, 0xFB63, 0xFB64, 0xFB65]
+    [0x680, 0xFB5A, 0xFB5B, 0xFB5C, 0xFB5D]
+    [0x683, 0xFB76, 0xFB77, 0xFB78, 0xFB79]
+    [0x684, 0xFB72, 0xFB73, 0xFB74, 0xFB75]
+    [0x686, 0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D]
+    [0x687, 0xFB7E, 0xFB7F, 0xFB80, 0xFB81]
+    [0x688, 0xFB88, 0xFB89, 0, 0]
+    [0x68C, 0xFB84, 0xFB85, 0, 0]
+    [0x68D, 0xFB82, 0xFB83, 0, 0]
+    [0x68E, 0xFB86, 0xFB87, 0, 0]
+    [0x691, 0xFB8C, 0xFB8D, 0, 0]
+    [0x698, 0xFB8A, 0xFB8B, 0, 0]
+    [0x6A4, 0xFB6A, 0xFB6B, 0xFB6C, 0xFB6D]
+    [0x6A6, 0xFB6E, 0xFB6F, 0xFB70, 0xFB71]
+    [0x6A9, 0xFB8E, 0xFB8F, 0xFB90, 0xFB91]
+    [0x6AD, 0xFBD3, 0xFBD4, 0xFBD5, 0xFBD6]
+    [0x6AF, 0xFB92, 0xFB93, 0xFB94, 0xFB95]
+    [0x6B1, 0xFB9A, 0xFB9B, 0xFB9C, 0xFB9D]
+    [0x6B3, 0xFB96, 0xFB97, 0xFB98, 0xFB99]
+    [0x6BA, 0xFB9E, 0xFB9F, 0, 0]
+    [0x6BB, 0xFBA0, 0xFBA1, 0xFBA2, 0xFBA3]
+    [0x6BE, 0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD]
+    [0x6C0, 0xFBA4, 0xFBA5, 0, 0]
+    [0x6C1, 0xFBA6, 0xFBA7, 0xFBA8, 0xFBA9]
+    [0x6C5, 0xFBE0, 0xFBE1, 0, 0]
+    [0x6C6, 0xFBD9, 0xFBDA, 0, 0]
+    [0x6C7, 0xFBD7, 0xFBD8, 0, 0]
+    [0x6C8, 0xFBDB, 0xFBDC, 0, 0]
+    [0x6C9, 0xFBE2, 0xFBE3, 0, 0]
+    [0x6CB, 0xFBDE, 0xFBDF, 0, 0]
+    [0x6CC, 0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF]
+    [0x6D0, 0xFBE4, 0xFBE5, 0xFBE6, 0xFBE7]
+    [0x6D2, 0xFBAE, 0xFBAF, 0, 0]
+    [0x6D3, 0xFBB0, 0xFBB1, 0, 0]
+    [0x6D5, 0xFEE9, 0xFEEA, 0, 0]
+]
+
+fn shapes_of(c: std.text.Char) -> Option<[std.text.Char; 5]> {
+    if c < 0x621 || c > 0x6FF { return .None }
+    for s in SHAPES { if s[0] == c { return .Some(s) } }
+    .None
+}
+
+/// Lam and one of these alefs are a single sign: alone, and after a letter that reaches out.
+const LAM_ALEF: [[std.text.Char; 3]; 4] = [[0x622, 0xFEF5, 0xFEF6], [0x623, 0xFEF7, 0xFEF8], [0x625, 0xFEF9, 0xFEFA], [0x627, 0xFEFB, 0xFEFC]]
 
 /// Whether the text is written from right to left: its first letter says so.
 pub fn is_right_to_left(text: str) -> bool {
@@ -25,21 +113,6 @@ fn is_mark(c: std.text.Char) -> bool {
         || c == 0x670 || (c >= 0x6D6 && c <= 0x6ED && c != 0x6DD && c != 0x6DE && c != 0x6E5 && c != 0x6E6 && c != 0x6E9)
 }
 
-/// Arabic letters touch the next letter, except hamza and those that end a stroke.
-fn joins_next(c: std.text.Char) -> bool {
-    if !is_arabic_letter(c) { return false }
-    for k in [0x622u32, 0x623, 0x624, 0x625, 0x627, 0x629, 0x62F, 0x630, 0x631, 0x632, 0x648, 0x671, 0x672, 0x673, 0x675, 0x676, 0x677, 0x6C0, 0x6C3, 0x6D2, 0x6D3, 0x6D5, 0x6EE, 0x6EF] {
-        if c == k { return false }
-    }
-    !(c >= 0x688 && c <= 0x699) && !(c >= 0x6C4 && c <= 0x6CB) && c != 0x6CD && c != 0x6CF
-}
-
-fn joins_before(c: std.text.Char) -> bool { is_arabic_letter(c) }
-
-fn is_arabic_letter(c: std.text.Char) -> bool { (c >= 0x620 && c <= 0x64A && c != 0x621) || (c >= 0x66E && c <= 0x6D5 && c != 0x674 && c != 0x6D4 && c != 0x670) || c == 0x6EE || c == 0x6EF || (c >= 0x6FA && c <= 0x6FC) || c == 0x6FF }
-
-fn is_lam_alef(c: std.text.Char, next: std.text.Char) -> bool { c == 0x644 && (next == 0x622 || next == 0x623 || next == 0x625 || next == 0x627) }
-
 /// Brackets open to the other side.
 fn mirror(c: std.text.Char) -> std.text.Char {
     let left: [std.text.Char; 4] = [0x28, 0x5B, 0x7B, 0xAB]
@@ -52,14 +125,14 @@ fn mirror(c: std.text.Char) -> std.text.Char {
 }
 
 /// A word of a text that is written from right to left, with its letters in the order in which they
-/// stand on the screen from the left. Numbers and Latin letters inside keep their own order. Joiners
-/// around each Arabic letter keep the shape that it had between its neighbours.
+/// stand on the screen from the left. Numbers and Latin letters inside keep their own order. Each
+/// Arabic letter is replaced by the shape that it has between its neighbours.
 pub fn mirrored(word: str) -> str {
     let chars: Vec<std.text.Char> = []
     for c in word.chars() { chars.push(c) }
     // Parts from the right end of the screen to the left.
     let parts: Vec<str> = []
-    // The last letter, if it reaches out for the next one.
+    // Whether the last letter reaches out for the next one.
     let open = false
     let i: u64 = 0
     while i < chars.len() {
@@ -67,16 +140,26 @@ pub fn mirrored(word: str) -> str {
         let part = ""
         if is_leftward(c) {
             let end = i + 1
-            if end < chars.len() && is_lam_alef(c, chars[end]) { end += 1 }
-            let last = chars[end - 1]
-            while end < chars.len() && is_mark(chars[end]) { end += 1 }
-            let before = open && joins_before(c)
-            let after = joins_next(last) && end < chars.len() && joins_before(chars[end])
-            if before { part.push_char(JOINER) }
-            for k in i..end { part.push_char(chars[k]) }
-            if after { part.push_char(JOINER) }
-            if joins_before(c) { part.push_char(NON_JOINER) }
-            open = after
+            let sign: Option<std.text.Char> = .None
+            if c == 0x644 && end < chars.len() {
+                for pair in LAM_ALEF { if pair[0] == chars[end] { sign = .Some(if open { pair[2] } else { pair[1] }) } }
+            }
+            if sign is .Some(both) {
+                part.push_char(both)
+                open = false
+                end += 1
+            } else if shapes_of(c) is .Some(s) {
+                let next = end
+                while next < chars.len() && is_mark(chars[next]) { next += 1 }
+                let touched = open && s[2] != 0
+                let reaching = s[3] != 0 && next < chars.len() && is_touched(chars[next])
+                part.push_char(if touched && reaching { s[4] } else if reaching { s[3] } else if touched { s[2] } else { s[1] })
+                open = reaching
+            } else {
+                part.push_char(c)
+                open = false
+            }
+            while end < chars.len() && is_mark(chars[end]) { part.push_char(chars[end]); end += 1 }
             i = end
         } else if std.text.is_alphanumeric(c) {
             let end = i + 1
@@ -95,5 +178,26 @@ pub fn mirrored(word: str) -> str {
     let out = ""
     let k = parts.len()
     while k > 0 { k -= 1; out.push(parts[k]) }
+    out
+}
+
+/// Whether `c` has a shape for being reached by the letter before it.
+fn is_touched(c: std.text.Char) -> bool { if shapes_of(c) is .Some(s) { s[2] != 0 } else { false } }
+
+/// The same word in pieces to draw one after another. A font melts lam and alef into one sign when
+/// it sees them side by side, so they are kept apart where alef only comes first on the screen.
+pub fn mirrored_pieces(word: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let piece = ""
+    let lam = false
+    for c in mirrored(word).chars() {
+        if lam && ((c >= 0xFE81 && c <= 0xFE84) || c == 0xFE87 || c == 0xFE88 || c == 0xFE8D || c == 0xFE8E) {
+            out.push(piece.clone())
+            piece = ""
+        }
+        piece.push_char(c)
+        lam = c >= 0xFEDD && c <= 0xFEE0
+    }
+    if !piece.is_empty() { out.push(piece) }
     out
 }

@@ -251,7 +251,7 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
     let text = if notice { s.notice.clone() } else if empty { "Speak..." } else { s.text.clone() }
     let space = v.measure_text("a a", font) - v.measure_text("aa", font)
     let leftward = dictula.core.is_right_to_left(text)
-    let words = dictula.core.wrap(text, TEXT_W, space) { word => v.measure_text(if leftward { dictula.core.mirrored(word) } else { word.clone() }, font) }
+    let words = dictula.core.wrap(text, TEXT_W, space) { word => word_width(mut v, word, leftward, font) }
     if words.is_empty() { return }
     let last = words[words.len() - 1].line
     let up = std.num.max(v.spring("up", if last > 2 { (last - 2).to_f32() } else { 0.0 }, motion.GLIDE), 0.0)
@@ -269,22 +269,39 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
         let line_y = top + w.line.to_f32() * LINE_H
         let x = TEXT_X + if leftward { TEXT_W - w.x - w.width } else { w.x }
         if heat > 0.0 { haze(mut v, "haze$i", x, line_y + LINE_H * 0.5 + 1.0, w.width, heat * faded, lead, OVERLAY_W, OVERLAY_H) }
-        let word = if leftward { dictula.core.mirrored(text[w.from..w.to]) } else { text[w.from..w.to].clone() }
+        let word = text[w.from..w.to]
         // Pale copies all around the letters blur into a glow of their own shape.
         if heat > 0.02 {
             let glow = v.style(ui.Style { color: .Some(rgb(0xFFFFFF).with_alpha((0.15 + 0.07 * lead) * heat * faded)), font })
             for k in 0..8u64 {
                 let turn = k.to_f32() * 0.7853982
                 let out = (if k % 2 == 0 { 2.0 } else { 1.2 }) * (1.0 - 0.45 * lead)
-                word_at(mut v, "glow$i.$k", word, x + std.f32.cos(turn) * out, line_y + std.f32.sin(turn) * out, glow)
+                word_at(mut v, "glow$i.$k", word, leftward, font, x + std.f32.cos(turn) * out, line_y + std.f32.sin(turn) * out, glow)
             }
         }
         let color = if empty { muted() } else { ui.Color.mix_srgb(rgb(0xDCCBD1), rgb(0xFFFFFF), std.f32.sqrt(heat)) }
-        word_at(mut v, "word$i", word, x, line_y, v.style(ui.Style { color: .Some(color), font, opacity: faded * faded * shown }))
+        word_at(mut v, "word$i", word, leftward, font, x, line_y, v.style(ui.Style { color: .Some(color), font, opacity: faded * faded * shown }))
     }
 }
 
-fn word_at(mut v: ui.View<Msg>, key: str, word: str, x: f32, y: f32, look: ui.StyleId) {
+fn word_width(mut v: ui.View<Msg>, word: str, leftward: bool, font: ui.Font) -> f32 {
+    if !leftward { return v.measure_text(word, font) }
+    let width: f32 = 0.0
+    for piece in dictula.core.mirrored_pieces(word) { width += v.measure_text(piece, font) }
+    width
+}
+
+fn word_at(mut v: ui.View<Msg>, key: str, word: str, leftward: bool, font: ui.Font, x: f32, y: f32, look: ui.StyleId) {
+    if !leftward { piece_at(mut v, key, word, x, y, look); return }
+    let at = x
+    let pieces = dictula.core.mirrored_pieces(word)
+    for i in 0..pieces.len() {
+        piece_at(mut v, "$key-$i", pieces[i], at, y, look)
+        at += v.measure_text(pieces[i], font)
+    }
+}
+
+fn piece_at(mut v: ui.View<Msg>, key: str, word: str, x: f32, y: f32, look: ui.StyleId) {
     v.row(key, ui.Box { h: .Fixed { pt: y + LINE_H }, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.text_box("text", word, .Hug, .Fixed { pt: LINE_H }, look)
     }
