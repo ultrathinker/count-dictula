@@ -52,8 +52,9 @@ fn Recording.close(mut r: Recording) needs { Speech } {
     r.session = .None
 }
 
-/// Recognizes the rest of the recording and writes the text where the user is typing.
-fn finish(mut r: Recording, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) needs { Host, Speech } {
+/// Recognizes the rest of the recording and writes the text where the user is typing. With `send`
+/// it presses Enter after that, which sends the message in a chat.
+fn finish(mut r: Recording, send: bool, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) needs { Host, Speech } {
     // People let go of the key on the last syllable, so listen a moment longer.
     let until = now_ms() + 180
     while now_ms() < until {
@@ -74,8 +75,9 @@ fn finish(mut r: Recording, board: std.sync.Shared<std.sync.Mutex<Board>>, setti
         Host.play(dictula.core.Cue.Nothing.samples(settings.volume), dictula.core.RATE)
         notify(board, if r.loudest_db < dictula.core.SILENCE_DB { "The microphone is silent. Is it the right one?" } else { "No words heard" })
     } else {
-        Host.play(dictula.core.Cue.Stop.samples(settings.volume), dictula.core.RATE)
-        let sent = Host.deliver(text.trim(), if settings.paste { 1 } else { 0 }, if settings.keep || !settings.paste { 1 } else { 0 })
+        let cue = if send { dictula.core.Cue.Send } else { dictula.core.Cue.Stop }
+        Host.play(cue.samples(settings.volume), dictula.core.RATE)
+        let sent = Host.deliver(text.trim(), if settings.paste { 1 } else { 0 }, if settings.keep || !settings.paste { 1 } else { 0 }, if send { 1 } else { 0 })
         if sent != 0 { notify(board, "Could not reach the clipboard") }
     }
     r.close()
@@ -127,9 +129,9 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, dir: str) needs { H
                 Host.cancel_key(1)
                 set_phase(board, .Listening)
             }
-            .Finish => {
+            .Finish | .Send => {
                 Host.cancel_key(0)
-                finish(mut recording, board, settings, mut pcm)
+                finish(mut recording, event == .Send, board, settings, mut pcm)
             }
             .Drop => {
                 Host.cancel_key(0)
@@ -144,7 +146,7 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, dir: str) needs { H
                 trigger = .Idle
                 Host.cancel_key(0)
                 notify(board, "The microphone was disconnected")
-                finish(mut recording, board, settings, mut pcm)
+                finish(mut recording, false, board, settings, mut pcm)
             } else {
                 recording.take(board, pcm.view_of()[0..n.to_u64()])
             }

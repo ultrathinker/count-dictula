@@ -23,8 +23,9 @@ pub enum Msg {
     Words { text: str }
     Volume { percent: u32 }
     Autostart
-    /// The cross on the overlay.
+    /// The cross on the overlay, and the paper plane.
     Cancel
+    Send
 }
 
 pub struct State {
@@ -52,6 +53,7 @@ pub struct State {
     looked_ns: u64 = 0
     started_ms: u64 = 0
     cancel: bool = false
+    send: bool = false
     notice: str = ""
     notice_id: u64 = 0
     /// The overlay shows `notice` until then; 0 when there is none.
@@ -112,6 +114,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Volume { percent } => s.settings.volume = percent
         .Autostart => s.autostart = !s.autostart
         .Cancel => s.cancel = true
+        .Send => s.send = true
     }
 }
 
@@ -142,6 +145,7 @@ struct Applied {
 /// Carries out what the user changed in the window.
 fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<Board>>, file: str) needs { Host, std.sys.Fs } {
     if s.cancel { s.cancel = false; s.notice_until_ms = 0; Host.cancel() }
+    if s.send { s.send = false; Host.send() }
     if s.recording != done.recording {
         done.recording = s.recording
         Host.shortcut_record(if s.recording { 1 } else { 0 })

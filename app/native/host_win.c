@@ -90,6 +90,7 @@ static void send_ui_event(uint32_t event) {
 
 void dictula_event_wake(void) { send_event(DICTULA_EV_WAKE); }
 void dictula_cancel(void) { send_event(DICTULA_EV_CANCEL); }
+void dictula_send(void) { send_event(DICTULA_EV_SEND); }
 uint32_t dictula_ui_event(void) { return queue_pop(&g_ui_events); }
 
 uint32_t dictula_event_wait(uint32_t timeout_ms) {
@@ -786,7 +787,7 @@ static bool paste(void) {
     return SendInput(n, keys, sizeof *keys) == n;
 }
 
-int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32_t keep) {
+int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32_t keep, int32_t enter) {
     wchar_t *wide = to_wide(text, len);
     if (!wide) return 1;
     wchar_t *before = NULL;
@@ -801,6 +802,13 @@ int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32
     if (ok && do_paste) {
         Sleep(30);
         ok = paste();
+        if (ok && enter) {
+            Sleep(150); /* let the text arrive before it is sent */
+            INPUT keys[2];
+            send_key(&keys[0], VK_RETURN, false);
+            send_key(&keys[1], VK_RETURN, true);
+            ok = SendInput(2, keys, sizeof *keys) == 2;
+        }
         /* The target reads the clipboard after it handles the keys, so the old text waits a little. */
         if (!keep) Sleep(350);
     }

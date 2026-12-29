@@ -19,6 +19,7 @@ enum {
     DICTULA_EV_CANCEL = 5,     /* Escape while listening */
     DICTULA_EV_MOUSE_DOWN = 6, /* the mouse button chosen for listening */
     DICTULA_EV_MOUSE_UP = 7,
+    DICTULA_EV_SEND = 9,       /* the send button on the overlay */
     DICTULA_EV_WAKE = 8        /* settings changed, or the app is closing */
 };
 
@@ -61,6 +62,8 @@ size_t dictula_shortcut_name(uint32_t packed, uint8_t *out, size_t cap);
 void dictula_cancel_key(int32_t on);
 /* Reports DICTULA_EV_CANCEL, as if Escape had been pressed. */
 void dictula_cancel(void);
+/* Reports DICTULA_EV_SEND. */
+void dictula_send(void);
 
 /* Microphones. The list is a snapshot taken by dictula_mic_refresh. */
 uint32_t dictula_mic_refresh(void);
@@ -81,9 +84,10 @@ void dictula_mic_pretend(const float *samples, size_t count);
 /* Plays 16-bit mono samples in the background. */
 void dictula_play(const int16_t *samples, size_t count, uint32_t rate);
 
-/* Puts text on the clipboard and, if paste is set, sends Ctrl+V. Unless keep is set, the text that
- * was on the clipboard before comes back afterwards. 0 on success. */
-int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t paste, int32_t keep);
+/* Puts text on the clipboard and, if paste is set, sends Ctrl+V, followed by Enter if enter
+ * is set too. Unless keep is set, the text that was on the clipboard before comes back afterwards.
+ * 0 on success. */
+int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t paste, int32_t keep, int32_t enter);
 
 void dictula_tray_state(uint32_t state);
 int32_t dictula_autostart_get(void);

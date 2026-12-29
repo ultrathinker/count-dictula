@@ -4,7 +4,7 @@ namespace dictula.core
 pub const RATE: u32 = 44100
 
 @derive(Copy, Eq, Show)
-pub enum Cue { Start, Stop, Nothing }
+pub enum Cue { Start, Stop, Send, Nothing }
 
 /// Adds a drop at `at_s`: a short tone that slides from `from_hz` to `to_hz` as the bubble closes.
 fn drop_into(mut out: Vec<i16>, at_s: f32, from_hz: f32, to_hz: f32, gain: f32) {
@@ -24,13 +24,38 @@ fn drop_into(mut out: Vec<i16>, at_s: f32, from_hz: f32, to_hz: f32, gain: f32) 
     }
 }
 
+@overflow(wrap)
+fn next_noise(n: u32) -> u32 { n * 1664525 + 1013904223 }
+
+/// Adds a breath of wind that rises in pitch, as if something flew past.
+fn whoosh_into(mut out: Vec<i16>, seconds: f32, gain: f32) {
+    let rate = RATE.to_f32()
+    let count = std.num.min((seconds * rate).to_u64(), out.len())
+    let noise: u32 = 0x2F6E2B1
+    let low: f32 = 0.0
+    let band: f32 = 0.0
+    for i in 0..count {
+        noise = next_noise(noise)
+        let white = noise.to_f32() / 2147483648.0 - 1.0
+        let part = i.to_f32() / count.to_f32()
+        // A narrow filter that slides from a low hum to a high hiss.
+        let tune = 2.0 * std.f32.sin(std.f32.PI * (420.0 + 3600.0 * part * part) / rate)
+        low += tune * band
+        band += tune * (white - low - 0.55 * band)
+        let swell = std.f32.sin(std.f32.PI * part)
+        let sum = out[i].to_f32() + band * swell * swell * gain * 22000.0
+        out[i] = std.num.clamp(sum, -32767.0, 32767.0).to_i16()
+    }
+}
+
 /// 16-bit mono samples at `RATE`. `volume` is 0 to 100; at 0 there is nothing to play.
 pub fn Cue.samples(cue: Cue, volume: u32) -> Vec<i16> {
     if volume == 0 { return [] }
     // Loudness is heard on a curve, so half the slider should sound half as loud.
     let v = std.num.min(volume, 100).to_f32() / 100.0
     let gain = v * v * 0.8
-    let out = Vec.filled<i16>((0.3 * RATE.to_f32()).to_u64(), 0)
+    let seconds: f32 = if cue == .Send { 0.46 } else { 0.3 }
+    let out = Vec.filled<i16>((seconds * RATE.to_f32()).to_u64(), 0)
     match cue {
         .Start => {
             drop_into(mut out, 0.0, 420.0, 900.0, gain * 0.7)
@@ -39,6 +64,10 @@ pub fn Cue.samples(cue: Cue, volume: u32) -> Vec<i16> {
         .Stop => {
             drop_into(mut out, 0.0, 620.0, 1250.0, gain)
             drop_into(mut out, 0.1, 340.0, 640.0, gain * 0.8)
+        }
+        .Send => {
+            whoosh_into(mut out, 0.36, gain)
+            drop_into(mut out, 0.27, 700.0, 1700.0, gain * 0.8)
         }
         .Nothing => drop_into(mut out, 0.0, 260.0, 190.0, gain)
     }

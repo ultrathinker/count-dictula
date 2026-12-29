@@ -164,7 +164,8 @@ fn status(s: State) -> str {
 
 const LINE_H: f32 = 25.0
 const TEXT_X: f32 = 26.0
-const TEXT_W: f32 = OVERLAY_W - TEXT_X * 2.0
+/// The send button keeps the right side to itself.
+const TEXT_W: f32 = OVERLAY_W - TEXT_X - 68.0
 
 pub fn draw_overlay(s: State, mut v: ui.View<Msg>) {
     let card = v.style(ui.Style { radius: 27.0, bg: .Some(overlay_card().with_alpha(0.95)), clip_children: true })
@@ -173,6 +174,7 @@ pub fn draw_overlay(s: State, mut v: ui.View<Msg>) {
         artery(mut v, s.flow, OVERLAY_W, OVERLAY_H)
         spoken(s, mut v)
         header(s, mut v)
+        if s.phase == .Listening { send_button(mut v) }
     }
 }
 
@@ -197,15 +199,16 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
         let faded = std.num.min((y - 0.75) / 1.25, 1.0)
         let shown = if notice || empty { 1.0 } else { s.glow.shown(i, now) }
         let heat = if notice || empty { 0.0 } else { s.glow.heat(i, now) }
+        let lead = if heat > 0.0 { s.glow.lead(i, now) } else { 0.0 }
         let line_y = top + w.line.to_f32() * LINE_H
-        if heat > 0.0 { haze(mut v, "haze$i", TEXT_X + w.x, line_y + LINE_H * 0.5 + 1.0, w.width, heat * faded, OVERLAY_W, OVERLAY_H) }
+        if heat > 0.0 { haze(mut v, "haze$i", TEXT_X + w.x, line_y + LINE_H * 0.5 + 1.0, w.width, heat * faded, lead, OVERLAY_W, OVERLAY_H) }
         let word = text[w.from..w.to]
         // Pale copies all around the letters blur into a glow of their own shape.
         if heat > 0.02 {
-            let glow = v.style(ui.Style { color: .Some(rgb(0xFFFFFF).with_alpha(0.17 * heat * faded)), font })
+            let glow = v.style(ui.Style { color: .Some(rgb(0xFFFFFF).with_alpha((0.15 + 0.07 * lead) * heat * faded)), font })
             for k in 0..8u64 {
                 let turn = k.to_f32() * 0.7853982
-                let out: f32 = if k % 2 == 0 { 2.2 } else { 1.3 }
+                let out = (if k % 2 == 0 { 2.0 } else { 1.2 }) * (1.0 - 0.45 * lead)
                 word_at(mut v, "glow$i.$k", word, TEXT_X + w.x + std.f32.cos(turn) * out, line_y + std.f32.sin(turn) * out, glow)
             }
         }
@@ -217,6 +220,21 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
 fn word_at(mut v: ui.View<Msg>, key: str, word: str, x: f32, y: f32, look: ui.StyleId) {
     v.row(key, ui.Box { h: .Fixed { pt: y + LINE_H }, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.text_box("text", word, .Hug, .Fixed { pt: LINE_H }, look)
+    }
+}
+
+/// A paper plane in the corner: writes the text and sends it. Faint until the mouse is on it.
+fn send_button(mut v: ui.View<Msg>) {
+    let size: f32 = 38.0
+    v.col("send", ui.Box { h: .Fixed { pt: OVERLAY_H }, pad: ui.Insets { left: OVERLAY_W - size - 14.0, top: OVERLAY_H - size - 14.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack("round", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } }) { mut v =>
+            let on = v.hovered() == v.scope_id().child("button")
+            let near = v.spring("near", if on { 1.0 } else { 0.0 }, motion.SNAP)
+            let disc = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(0xD3142A).with_alpha(0.16 + 0.84 * near)), pad: ui.Insets.zero() })
+            v.button_box("button", "", .Fill, .Fill, disc, .Send)
+            v.describe_label("Send")
+            v.canvas("plane", ui.Size.new(size, size)) { mut c, _ => paper_plane(mut c, size * 0.5 - 0.8, size * 0.5 + 0.4, 0.86, rgb(0xFFFFFF).with_alpha(0.42 + 0.58 * near)) }
+        }
     }
 }
 

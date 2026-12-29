@@ -57,15 +57,22 @@ test "what one way started, another can finish" {
     assert run([(.Toggle, 0), (.MouseDown, 2000), (.MouseUp, 2100)]) == [Action.Listen, Action.Finish]
 }
 
+test "the send button ends a recording however it was started" {
+    assert run([(.Toggle, 0), (.Send, 2000), (.Toggle, 3000)]) == [Action.Listen, Action.Send, Action.Listen]
+    assert run([(.HoldDown, 0), (.None, 300), (.Send, 2000), (.HoldUp, 2200)]) == [Action.Prepare, Action.Listen, Action.Send]
+    assert run([(.MouseDown, 0), (.Send, 900), (.MouseUp, 1000)]) == [Action.Listen, Action.Send]
+    assert run([(.Send, 0)]).is_empty()
+}
+
 test "whatever is pressed, the microphone is open exactly while it should be" (seed: u64, mut random: std.Tape) {
     let t = Trigger.Idle
     let open = false
     let now: u64 = 0
     for _ in 0..40u64 {
         now += random.pick(400)
-        match t.step(Event.from_code(random.pick(9).to_u32()), now) {
+        match t.step(Event.from_code(random.pick(10).to_u32()), now) {
             .Prepare | .Listen => open = true
-            .Finish | .Drop => { assert open; open = false }
+            .Finish | .Send | .Drop => { assert open; open = false }
             .None => {}
         }
         assert open == t.is_open()

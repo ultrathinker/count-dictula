@@ -21,6 +21,14 @@ test "the newest word is the brightest" {
     assert g.heat(2, 950) > g.heat(1, 950) && g.heat(1, 950) > g.heat(0, 950)
 }
 
+test "only the last word leads, and it hands over gradually" {
+    let g = Glow.new()
+    g.update("one two", 0)
+    assert g.lead(1, 1000) == 1.0
+    g.update("one two three", 1000)
+    assert g.lead(2, 1300) == 1.0 && g.lead(1, 1200) > 0.3 && g.lead(1, 1200) < 0.8 && g.lead(1, 1500) == 0.0
+}
+
 test "a corrected word, a comma or a capital letter does not flash again" {
     let g = Glow {}
     g.update("helo count", 0)
