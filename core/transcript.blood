@@ -2,7 +2,7 @@
 namespace dictula.core
 
 @derive(std.Json)
-struct Word {
+struct HeardWord {
     text: str
     /// Written without a space before it.
     join: bool = false
@@ -12,9 +12,9 @@ struct Word {
 @derive(std.Json)
 struct Heard {
     @std.Json(rename: "type") kind: str
-    words: Vec<Word> = []
-    open: Vec<Word> = []
-    tail: Vec<Word> = []
+    words: Vec<HeardWord> = []
+    open: Vec<HeardWord> = []
+    tail: Vec<HeardWord> = []
 }
 
 @derive(Eq, Show)
@@ -25,7 +25,7 @@ pub struct Transcript {
     pub guess: str = ""
 }
 
-fn append(mut to: str, words: [Word], after: bool) {
+fn append(mut to: str, words: [HeardWord], after: bool) {
     for w in words {
         if !w.join && (after || !to.is_empty()) { to.push(" ") }
         to.push(w.text)

@@ -1,0 +1,44 @@
+namespace dictula.core
+
+test "a new word flashes and is cold after a second and a half" {
+    let g = Glow {}
+    g.update("hello", 1000)
+    assert g.heat(0, 1000) == 0.0 && g.heat(0, 1120) > 0.8
+    let last: f32 = 1.0
+    for t in 1120..2500u64 {
+        let h = g.heat(0, t)
+        assert h <= last
+        last = h
+    }
+    assert last < 0.01 && g.heat(0, 2500) == 0.0
+}
+
+test "the newest word is the brightest" {
+    let g = Glow {}
+    g.update("one", 0)
+    g.update("one two", 400)
+    g.update("one two three", 800)
+    assert g.heat(2, 950) > g.heat(1, 950) && g.heat(1, 950) > g.heat(0, 950)
+}
+
+test "a corrected word, a comma or a capital letter does not flash again" {
+    let g = Glow {}
+    g.update("helo count", 0)
+    g.update("Hello, count", 3000)
+    assert g.heat(0, 3150) == 0.0 && g.heat(1, 3150) == 0.0
+}
+
+test "words that go away and come back do not flash again, others do" {
+    let g = Glow {}
+    g.update("one two three", 0)
+    g.update("one", 3000)
+    g.update("One two four", 3100)
+    assert g.heat(1, 3250) == 0.0 && g.heat(2, 3250) > 0.5
+}
+
+test "words that arrive together light up in turn, within a moment" {
+    let g = Glow {}
+    g.update("a b c d e f g h", 1000)
+    assert g.shown(0, 1060) > 0.0 && g.shown(7, 1060) == 0.0
+    assert g.shown(7, 1480) == 1.0
+}

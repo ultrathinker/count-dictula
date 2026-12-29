@@ -45,6 +45,7 @@ pub struct State {
     text: str = ""
     meter: dictula.core.Meter = dictula.core.Meter {}
     voice: dictula.core.Strip = dictula.core.Strip {}
+    glow: dictula.core.Glow = dictula.core.Glow.new()
     /// How far the blood around the overlay has run. It runs faster while somebody speaks.
     flow: f32 = 0.0
     looked_ns: u64 = 0
@@ -169,9 +170,10 @@ fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<
 fn refresh(mut s: State, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { Host } {
     let was = s.phase
     let news = false
+    let words = false
     board.with_mutex { mut b =>
         s.phase = b.phase
-        if s.text != b.text { s.text = b.text.clone() }
+        if s.text != b.text { s.text = b.text.clone(); words = true }
         if b.notice_id != s.notice_id {
             s.notice_id = b.notice_id
             s.notice = b.notice.clone()
@@ -188,8 +190,10 @@ fn refresh(mut s: State, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { 
     if s.phase == .Listening && was != .Listening {
         s.meter = dictula.core.Meter {}
         s.voice = dictula.core.Strip {}
+        s.glow = dictula.core.Glow.new()
         s.started_ms = now_ms()
     }
+    if words { s.glow.update(s.text, now_ms()) }
     let now = std.perf.now_ns()
     let passed = std.num.min(now - s.looked_ns, 100_000_000).to_f32() / 1_000_000_000.0
     s.looked_ns = now
@@ -237,7 +241,7 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
         // Asleep until something happens, except while the overlay moves or a new volume settles.
         let moving = s.overlay_shown()
         if moving != smooth { smooth = moving; Host.smooth(if moving { 1 } else { 0 }) }
-        r.set_idle_wait_ms(if moving { 8 } else if done.volume_changed_ms > 0 { 100 } else { 60_000 })
+        r.set_idle_wait_ms(if moving { 12 } else if done.volume_changed_ms > 0 { 100 } else { 60_000 })
         if moving && s.phase == was { r.invalidate(.Overlay) } else { r.invalidate_all() }
     }
 }

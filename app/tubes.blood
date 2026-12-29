@@ -262,6 +262,39 @@ pub fn artery(mut v: ui.View<Msg>, flow: f32, width: f32, height: f32) {
     }
 }
 
+/// Soft white light behind a word that starts at `x` and is `length` long, on a card of the given
+/// size. `heat` is 0 to 1.
+pub fn haze(mut v: ui.View<Msg>, key: str, x: f32, y: f32, length: f32, heat: f32, width: f32, height: f32) {
+    // Rings around a line through the word: how far out, and how much light is left there.
+    let rings = [(0.0f32, 1.0f32), (0.2, 0.92), (0.4, 0.68), (0.6, 0.39), (0.8, 0.14), (1.0, 0.0)]
+    let reach: f32 = 19.0
+    let light = rgb(0xFFDDE2)
+    // The light is wider than high, like the word.
+    let half = std.num.max(length * 0.5 - 5.0, 2.0)
+    let from = x + length * 0.5 - half
+    let to = from + half * 2.0
+    v.canvas(key, ui.Size.new(width, height)) { mut c, _ =>
+        for k in 0..5u64 {
+            let near = rings[k].0 * reach
+            let far = rings[k + 1].0 * reach
+            let a = light.with_alpha(rings[k].1 * heat * 0.17)
+            let b = light.with_alpha(rings[k + 1].1 * heat * 0.17)
+            for side in [-1.0f32, 1.0] {
+                c.tri(at(from, y + side * near), at(to, y + side * near), at(from, y + side * far), a, a, b, 0)
+                c.tri(at(to, y + side * near), at(from, y + side * far), at(to, y + side * far), a, b, b, 0)
+            }
+            for end in [(from, QUARTER), (to, -QUARTER)] {
+                for i in 0..5u64 {
+                    let a0 = end.1 + i.to_f32() * QUARTER * 0.4
+                    let a1 = a0 + QUARTER * 0.4
+                    if k > 0 { c.tri(on_circle(end.0, y, near, a0), on_circle(end.0, y, near, a1), on_circle(end.0, y, far, a0), a, a, b, 0) }
+                    c.tri(on_circle(end.0, y, near, a1), on_circle(end.0, y, far, a0), on_circle(end.0, y, far, a1), a, b, b, 0)
+                }
+            }
+        }
+    }
+}
+
 /// A drop of blood, its round part `radius` big around `x`, `y`.
 pub fn blood_drop(mut c: ui.canvas.Ctx, x: f32, y: f32, radius: f32, ink: ui.Color) {
     disc(mut c, x, y, radius, ink)

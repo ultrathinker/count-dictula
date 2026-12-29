@@ -3,8 +3,18 @@ namespace dictula.core
 /// Lines of `text` when every byte is one unit wide.
 fn lines_of(text: str, width: f32) -> Vec<str> {
     let out: Vec<str> = []
-    let lines = wrap(text, width, 1.0) { w => w.len().to_f32() }
-    for l in lines { out.push(text[l.from..l.to].clone()) }
+    let words = wrap(text, width, 1.0) { w => w.len().to_f32() }
+    for w in words {
+        let word = text[w.from..w.to]
+        if w.line == out.len() {
+            assert w.x == 0.0
+            out.push(word.clone())
+        } else {
+            assert w.x == out[w.line].len().to_f32() + 1.0
+            out[w.line].push(" ")
+            out[w.line].push(word)
+        }
+    }
     out
 }
 
@@ -26,7 +36,7 @@ test "more words never move earlier lines" {
     let text = "the count listens and the count writes and nobody has to touch a key tonight"
     let full = lines_of(text, 17.0)
     for end in 1..text.len() {
-        let part = lines_of(text[0..end], 17.0)
+        let part = lines_of(text[0..end].clone(), 17.0)
         for i in 0..part.len() {
             if i + 1 < part.len() { assert part[i] == full[i] }
         }

@@ -1,0 +1,61 @@
+/// New words flash and then cool down.
+namespace dictula.core
+
+pub const GLOW_MS: u64 = 1500
+const RISE_MS: u64 = 110
+/// Words that arrive together flash one after another, this far apart but all within the limit.
+const STEP_MS: u64 = 90
+const SPREAD_MS: u64 = 360
+
+pub struct Glow {
+    /// The words by position, and when each one appeared. Words that the recognizer took back stay
+    /// here, so that they do not flash again if it brings them back.
+    priv words: Vec<str> = []
+    priv born_ms: Vec<u64> = []
+    /// How many of them the text has now.
+    priv count: u64 = 0
+}
+
+/// Letters and digits only, in lower case: a comma or a capital letter does not make a new word.
+fn bare(word: str) -> str {
+    let out = ""
+    for c in word.lower().chars() { if std.text.is_alphanumeric(c) { out.push_char(c) } }
+    out
+}
+
+pub fn Glow.new() -> Glow { Glow {} }
+
+/// Takes in the text as it stands now. A word that is only corrected in place does not flash again.
+pub fn Glow.update(mut g: Glow, text: str, now_ms: u64) {
+    let words: Vec<str> = []
+    for part in text.split_whitespace() { words.push(bare(part)) }
+    let fresh: Vec<u64> = []
+    for i in 0..words.len() {
+        if i >= g.words.len() {
+            g.words.push(words[i].clone())
+            g.born_ms.push(now_ms)
+            fresh.push(i)
+        } else {
+            if i >= g.count && g.words[i] != words[i] { fresh.push(i) }
+            g.words[i] = words[i].clone()
+        }
+    }
+    g.count = words.len()
+    if fresh.is_empty() { return }
+    let step = std.num.min(STEP_MS, SPREAD_MS / fresh.len())
+    for k in 0..fresh.len() { g.born_ms[fresh[k]] = now_ms + k * step }
+}
+
+/// How far word `i` has appeared, 0 to 1.
+pub fn Glow.shown(g: Glow, i: u64, now_ms: u64) -> f32 {
+    if i >= g.born_ms.len() { return 1.0 }
+    if now_ms <= g.born_ms[i] { return 0.0 }
+    std.num.min((now_ms - g.born_ms[i]).to_f32() / RISE_MS.to_f32(), 1.0)
+}
+
+/// How hot word `i` still is: 1 just after it appeared, 0 from `GLOW_MS` on.
+pub fn Glow.heat(g: Glow, i: u64, now_ms: u64) -> f32 {
+    if i >= g.born_ms.len() || now_ms <= g.born_ms[i] || now_ms >= g.born_ms[i] + GLOW_MS { return 0.0 }
+    let left = 1.0 - (now_ms - g.born_ms[i]).to_f32() / GLOW_MS.to_f32()
+    left * std.f32.sqrt(left) * g.shown(i, now_ms)
+}
