@@ -1,0 +1,19 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+## [0.1.0]
+
+The first release.
+
+- Offline voice typing into any window, with the words shown while you speak
+- Start with a shortcut, a held key or a mouse button; Enter writes and sends, Esc forgets
+- A mouse button that presses Enter
+- 80 languages and scripts: English, Russian and Ukrainian included, others to download
+- Several languages at once, told apart by the first words
+- Your own names and terms
+- An overlay with the words, only the voice, or none
+- An installer that needs no administrator rights
