@@ -2,7 +2,7 @@
 
 Bug reports, ideas and pull requests are welcome.
 
-## What you need
+## What you need on Windows
 
 - 64-bit Windows 10 or 11
 - [Blood](https://github.com/anomalyco/blood) 0.0.26
@@ -25,6 +25,21 @@ scripts\build.ps1          # build\app\count-dictula.exe
 scripts\package.ps1        # dist\count-dictula-…-setup.exe
 ```
 
+## On a Mac
+
+You need Apple silicon, macOS 15 or later, the Xcode Command Line Tools, Rust and Blood 0.0.26, which
+`scripts/mac/fetch-toolchain.sh` downloads into `build/toolchain/blood` if you have not installed it.
+
+```sh
+scripts/mac/fetch-deps.sh     # TinyASR and its models; every file is checked
+scripts/mac/build-speech.sh   # the recognizer, as a static library
+scripts/mac/build.sh          # build/app/Count Dictula.app
+scripts/mac/package.sh        # dist/count-dictula-….dmg
+```
+
+macOS ties the permissions for the keyboard and the microphone to the signature of a program. Without a
+certificate of your own in `SIGN_IDENTITY` it asks again after every change.
+
 ## Checking
 
 ```powershell
@@ -42,13 +57,14 @@ build\app\count-dictula.exe --settings trial.json --microphone recording.wav
 
 The last one runs beside your own Count Dictula, with settings and downloaded models of its own.
 `scripts\test-dictation.ps1` dictates into a window with real key presses, and
-`scripts\test-installer.ps1` installs and removes the program. Both are meant for a machine that nobody
-is using, and the CI runs them.
+`scripts\test-installer.ps1` installs and removes the program. Both, and `scripts/mac/test-dictation.sh`, are
+meant for a machine that nobody is using, and the CI runs them.
 
 ## Style
 
-- Rules that do not need Windows go into `core`, with tests next to them.
-- `app/native` stays thin: it hands over what Windows knows and decides nothing.
+- Rules that do not need the system go into `core`, with tests next to them.
+- `app/native` stays thin: it hands over what the system knows and decides nothing. A function that is new in
+  `host.h` needs a Windows and a macOS side.
 - Comments say why, in plain English. Names are whole words.
 - One change per pull request, please, with a sentence on what the user will notice.
 

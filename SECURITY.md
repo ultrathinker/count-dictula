@@ -20,4 +20,5 @@ Count Dictula needs things that deserve some care:
 - **Network.** Used only when you press *Download* for a language. The file comes from a fixed commit of
   TinyASR on GitHub over HTTPS and is used only if its SHA-256 is the one built into the program.
 
-It runs without administrator rights and does not update itself.
+It runs without administrator rights and does not update itself. macOS asks you before it lets the program
+hear the microphone, or see and press keys.

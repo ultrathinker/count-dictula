@@ -8,16 +8,28 @@ mkdir -p build/tinyasr build/models
 
 matches() { [ -f "$2" ] && echo "$1  $2" | shasum -a 256 -c --status; }
 
+# One request for all files: GitHub refuses many small ones from machines that share an address.
+missing=()
 while read -r hash name; do
-    [ -n "$name" ] || continue
-    target=build/tinyasr/$name
-    matches "$hash" "$target" && continue
-    mkdir -p "$(dirname "$target")"
-    curl -sSfL --retry 3 -o "$target.part" "https://raw.githubusercontent.com/dkaraush/tinyasr/$commit/$name"
-    matches "$hash" "$target.part" || { echo "checksum mismatch: $name" >&2; exit 1; }
-    mv -f "$target.part" "$target"
-    echo "fetched $name"
+    [ -n "$name" ] && ! matches "$hash" "build/tinyasr/$name" && missing+=("/$name")
 done < <(tr -d '\r' < third_party/tinyasr.sums)
+if [ ${#missing[@]} -gt 0 ]; then
+    clone=$(mktemp -d)
+    git -C "$clone" init -q
+    git -C "$clone" remote add origin https://github.com/dkaraush/tinyasr
+    git -C "$clone" sparse-checkout set --no-cone "${missing[@]}"
+    git -C "$clone" fetch -q --depth 1 --filter=blob:none origin "$commit"
+    git -C "$clone" checkout -q FETCH_HEAD
+    while read -r hash name; do
+        [ -n "$name" ] || continue
+        target=build/tinyasr/$name
+        matches "$hash" "$target" && continue
+        matches "$hash" "$clone/$name" || { echo "checksum mismatch: $name" >&2; exit 1; }
+        mkdir -p "$(dirname "$target")"
+        cp "$clone/$name" "$target"
+        echo "fetched $name"
+    done < <(tr -d '\r' < third_party/tinyasr.sums)
+fi
 
 # The recognizer reads its models uncompressed.
 for name in en-ru-uk.tzf silero_vad.onnx tinylid.bin; do

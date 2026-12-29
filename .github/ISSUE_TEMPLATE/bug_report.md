@@ -8,8 +8,8 @@ labels: bug
 
 **How can it be repeated?**
 
-**Which program were you typing in?** Does it run as administrator?
+**Which program were you typing in?** On Windows, does it run as administrator?
 
-**Versions:** Count Dictula, Windows, processor
+**Versions:** Count Dictula, Windows or macOS, processor
 
 **Languages and microphone in the settings:**

@@ -408,10 +408,11 @@ void dictula_permissions_ask(void) {
         } else if (!mic_allowed()) {
             [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"]];
         } else if (!g_keys_allowed) {
-            /* Shows the question once; later only the settings help. */
-            if (!AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge id)kAXTrustedCheckOptionPrompt : @YES})) {
-                [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
-            }
+            /* The question puts the program on the list in the settings and has a button that opens them. */
+            static bool asked;
+            if (asked) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
+            else AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge id)kAXTrustedCheckOptionPrompt : @YES});
+            asked = true;
         }
     }
 }

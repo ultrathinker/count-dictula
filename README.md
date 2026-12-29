@@ -10,6 +10,7 @@
   <a href="https://github.com/ultrathinker/count-dictula/actions/workflows/ci.yml"><img src="https://github.com/ultrathinker/count-dictula/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-a80f23" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-a80f23" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/macOS-15%2B-a80f23" alt="macOS 15 or later">
   <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/written%20in-Blood-a80f23" alt="Written in Blood"></a>
 </p>
 
@@ -29,13 +30,13 @@ you are still talking. Everything runs on your own processor: no cloud, no accou
 - **80 languages and scripts.** English, Russian and Ukrainian come with the program. The others are one click and 30 to 40 MB away, and then work offline too.
 - **More than one at a time.** Choose all the languages you speak, and the Count hears which one it is.
 - **Your own words.** Give him names and terms he should expect.
-- **Out of the way.** He lives in the tray. The overlay can show the words, only your voice, or nothing.
+- **Out of the way.** He lives in the tray, or in the menu bar of a Mac. The overlay can show the words, only your voice, or nothing.
 
 <p align="center">
   <img src="docs/screenshots/settings.webp" width="560" alt="The settings window">
 </p>
 
-## Install
+## Install on Windows
 
 1. Download `count-dictula-…-setup.exe` from [Releases](https://github.com/ultrathinker/count-dictula/releases).
 2. Run it. It installs for you only and does not ask for administrator rights.
@@ -47,12 +48,20 @@ have had since about 2015.
 The installer is not signed yet, so Windows may say that it does not know the publisher. Choose *More
 info*, then *Run anyway*. `SHA256SUMS.txt` in the release lets you check the file first.
 
+## Install on a Mac
+
+1. Download `count-dictula-….dmg` from [Releases](https://github.com/ultrathinker/count-dictula/releases), open it and drag the Count into *Applications*.
+2. Open him. His settings have a button that asks macOS for what he needs: the microphone, to hear you, and *Accessibility*, to notice his keys and to type into other programs.
+3. Click into any text field, press <kbd>Control</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>, talk, and press it again.
+
+You need macOS 15 or later and a Mac with Apple silicon.
+
 ## Keys
 
 | | At first | Can be changed |
 |---|---|---|
-| Press, talk, press again | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> | yes |
-| Hold and talk | right <kbd>Ctrl</kbd> | right Alt, Caps Lock, Menu, off |
+| Press, talk, press again | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>, on a Mac <kbd>Control</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | yes |
+| Hold and talk | right <kbd>Ctrl</kbd>, on a Mac right <kbd>Option</kbd> | another key, or off |
 | Mouse button to talk: click twice, or hold | off | back, forward, middle |
 | Mouse button for Enter | off | back, forward, middle |
 | Write it, while talking | <kbd>Enter</kbd> or the paper plane | |
@@ -63,10 +72,10 @@ info*, then *Run anyway*. `SHA256SUMS.txt` in the release lets you check the fil
 Your voice never leaves the computer. The program keeps no recordings and no history, and the
 microphone is open only while you talk. It goes online for one thing only: when you press *Download*
 for another language, it gets that file from the TinyASR project on GitHub and checks it. Your settings are one file,
-`%APPDATA%\Count Dictula\settings.json`.
+`%APPDATA%\Count Dictula\settings.json` or `~/Library/Application Support/Count Dictula/settings.json`.
 
 To type into other programs, the Count puts the text on the clipboard and presses
-<kbd>Ctrl</kbd>+<kbd>V</kbd>. By default the text stays on the clipboard; you can have the previous
+<kbd>Ctrl</kbd>+<kbd>V</kbd>, or <kbd>Command</kbd>+<kbd>V</kbd> on a Mac. By default the text stays on the clipboard; you can have the previous
 contents put back instead.
 
 ## Good to know
@@ -84,13 +93,15 @@ scripts\build-speech.ps1   # the recognizer, as a static library
 scripts\build.ps1          # build\app\count-dictula.exe
 ```
 
+On a Mac the scripts of the same names are in `scripts/mac`.
+
 ## How it is made
 
 | Folder | What is in it |
 |---|---|
-| [`core`](core) | The rules, without Windows: keys, settings, transcript, line breaking, sounds. Tested |
+| [`core`](core) | The rules, the same on every system: keys, settings, transcript, line breaking, sounds. Tested |
 | [`app`](app) | The program: the listening loop, the windows and everything that is drawn |
-| [`app/native`](app/native) | A thin layer of C for keyboard, mouse, microphone, clipboard and tray |
+| [`app/native`](app/native) | A thin layer for keyboard, mouse, microphone, clipboard and tray: C for Windows, Objective-C for macOS |
 
 ## License
 
