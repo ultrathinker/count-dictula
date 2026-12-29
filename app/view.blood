@@ -119,7 +119,7 @@ fn page(s: State, mut v: ui.View<Msg>) {
             v.col("names", ui.Box { gap: 2.0 }) { mut v =>
                 v.text("name", "Count Dictula", v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(23.0, ui.FACE_BOLD) }))
                 v.text("slogan", "Offline voice typing, written in Blood", v.style(ui.Style { color: .Some(muted()) }))
-                v.text("model", "Model: TinyASR ${MODEL}", v.style(ui.Style { color: .Some(muted().with_alpha(0.7)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
+                v.text("model", "Model: TinyASR", v.style(ui.Style { color: .Some(muted().with_alpha(0.7)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
             }
             v.space()
             v.text("status", status(s), v.style(ui.Style { color: .Some(if s.phase == .Broken { rgb(0xFF6B78) } else { muted() }), pad: ui.Insets { left: 0.0, top: 34.0, right: 34.0, bottom: 0.0 } }))

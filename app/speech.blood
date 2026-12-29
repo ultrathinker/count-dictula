@@ -1,8 +1,8 @@
 /// TinyASR, the speech recognizer. `build/tinyasr/include/tinyasr.h` documents each call.
 namespace dictula
 
-/// The model the program comes with: the name of its file, and what the settings window shows.
-pub const MODEL: str = "en-ru-uk"
+/// The model the program comes with. TinyASR has one file for each group of languages.
+const MODEL: str = "en-ru-uk"
 
 @repr(transparent) @derive(Copy)
 pub struct Models { priv raw: u64 }
