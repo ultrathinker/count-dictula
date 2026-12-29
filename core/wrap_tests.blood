@@ -79,11 +79,6 @@ test "a language without spaces fills lines too" {
     assert words.len() == 4 && words[1].line == 0 && words[2].line == 1 && words[2].x == 0.0 && words[3].x == 1.0
 }
 
-test "the first letter tells the direction" {
-    assert is_right_to_left("“مرحبا Count") && is_right_to_left("1 ש") == false
-    assert !is_right_to_left("Count مرحبا") && !is_right_to_left("")
-}
-
 test "the clock shows minutes and seconds" {
     assert clock(0) == "0:00" && clock(13_900) == "0:13" && clock(65_000) == "1:05" && clock(600_000) == "10:00"
 }

@@ -1,0 +1,34 @@
+namespace dictula.core
+
+/// The word on the screen without its joiners.
+fn bare_mirrored(word: str) -> str { mirrored(word).replace("\u{200D}", "").replace("\u{200C}", "") }
+
+test "the first letter tells the direction" {
+    assert is_right_to_left("\u{201C}\u{645}\u{631}\u{62D}\u{628}\u{627} Count") && is_right_to_left("1 \u{5E9}") == false
+    assert !is_right_to_left("Count \u{645}\u{631}\u{62D}\u{628}\u{627}") && !is_right_to_left("") && !is_right_to_left("\u{661}")
+}
+
+test "Hebrew letters change sides, and a full stop goes to the left" {
+    assert mirrored("\u{5E9}\u{5DC}\u{5D5}\u{5DD}.") == ".\u{5DD}\u{5D5}\u{5DC}\u{5E9}"
+    // A vowel sign stays with its letter.
+    assert mirrored("\u{5E9}\u{5B8}\u{5DC}") == "\u{5DC}\u{5E9}\u{5B8}"
+}
+
+test "numbers and Latin words keep their order" {
+    assert mirrored("1755.") == ".1755" && mirrored("12:30") == "12:30" && mirrored("Windows") == "Windows"
+    assert mirrored("(3.5)") == "(3.5)"
+    assert mirrored("\u{5D1}-15%") == "%15-\u{5D1}"
+}
+
+test "Arabic letters keep the shapes they have between their neighbours" {
+    // seen, lam, alef, meem: lam and alef are one sign, and meem stands alone after alef.
+    assert mirrored("\u{633}\u{644}\u{627}\u{645}") == "\u{645}\u{200C}\u{200D}\u{644}\u{627}\u{200C}\u{633}\u{200D}\u{200C}"
+    // beh, yeh, teh: the one in the middle is joined on both sides.
+    assert mirrored("\u{628}\u{64A}\u{62A}") == "\u{200D}\u{62A}\u{200C}\u{200D}\u{64A}\u{200D}\u{200C}\u{628}\u{200D}\u{200C}"
+    // dal never touches the letter after it.
+    assert mirrored("\u{62F}\u{628}") == "\u{628}\u{200C}\u{62F}\u{200C}"
+}
+
+test "nothing is lost on the way" {
+    assert bare_mirrored("\u{627}\u{644}\u{628}\u{64E}\u{64A}\u{62A}\u{61F}") == "\u{61F}\u{62A}\u{64A}\u{628}\u{64E}\u{644}\u{627}"
+}

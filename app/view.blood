@@ -250,10 +250,10 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
     let empty = !notice && s.text.is_empty()
     let text = if notice { s.notice.clone() } else if empty { "Speak..." } else { s.text.clone() }
     let space = v.measure_text("a a", font) - v.measure_text("aa", font)
-    let words = dictula.core.wrap(text, TEXT_W, space) { word => v.measure_text(word, font) }
+    let leftward = dictula.core.is_right_to_left(text)
+    let words = dictula.core.wrap(text, TEXT_W, space) { word => v.measure_text(if leftward { dictula.core.mirrored(word) } else { word.clone() }, font) }
     if words.is_empty() { return }
     let last = words[words.len() - 1].line
-    let leftward = dictula.core.is_right_to_left(text)
     let up = std.num.max(v.spring("up", if last > 2 { (last - 2).to_f32() } else { 0.0 }, motion.GLIDE), 0.0)
     // Above the three lines there is room for two more, where they fade.
     let top = OVERLAY_H - 18.0 - LINE_H * 3.0 - up * LINE_H
@@ -269,7 +269,7 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
         let line_y = top + w.line.to_f32() * LINE_H
         let x = TEXT_X + if leftward { TEXT_W - w.x - w.width } else { w.x }
         if heat > 0.0 { haze(mut v, "haze$i", x, line_y + LINE_H * 0.5 + 1.0, w.width, heat * faded, lead, OVERLAY_W, OVERLAY_H) }
-        let word = text[w.from..w.to]
+        let word = if leftward { dictula.core.mirrored(text[w.from..w.to]) } else { text[w.from..w.to].clone() }
         // Pale copies all around the letters blur into a glow of their own shape.
         if heat > 0.02 {
             let glow = v.style(ui.Style { color: .Some(rgb(0xFFFFFF).with_alpha((0.15 + 0.07 * lead) * heat * faded)), font })

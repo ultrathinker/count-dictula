@@ -1,0 +1,99 @@
+/// Hebrew and Arabic words for a screen that can only draw from left to right.
+namespace dictula.core
+
+const JOINER: std.text.Char = 0x200D
+const NON_JOINER: std.text.Char = 0x200C
+
+/// Whether the text is written from right to left: its first letter says so.
+pub fn is_right_to_left(text: str) -> bool {
+    for c in text.chars() {
+        if is_leftward(c) { return true }
+        if std.text.is_alphanumeric(c) { return false }
+    }
+    false
+}
+
+/// A letter of a script that runs from right to left. Arabic digits do not count.
+fn is_leftward(c: std.text.Char) -> bool {
+    if (c >= 0x660 && c <= 0x669) || (c >= 0x6F0 && c <= 0x6F9) { return false }
+    (c >= 0x590 && c <= 0x8FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFC)
+}
+
+/// Vowel signs and other marks, drawn on the letter before them.
+fn is_mark(c: std.text.Char) -> bool {
+    (c >= 0x300 && c <= 0x36F) || (c >= 0x591 && c <= 0x5C7) || (c >= 0x610 && c <= 0x61A) || (c >= 0x64B && c <= 0x65F)
+        || c == 0x670 || (c >= 0x6D6 && c <= 0x6ED && c != 0x6DD && c != 0x6DE && c != 0x6E5 && c != 0x6E6 && c != 0x6E9)
+}
+
+/// Arabic letters touch the next letter, except hamza and those that end a stroke.
+fn joins_next(c: std.text.Char) -> bool {
+    if !is_arabic_letter(c) { return false }
+    for k in [0x622u32, 0x623, 0x624, 0x625, 0x627, 0x629, 0x62F, 0x630, 0x631, 0x632, 0x648, 0x671, 0x672, 0x673, 0x675, 0x676, 0x677, 0x6C0, 0x6C3, 0x6D2, 0x6D3, 0x6D5, 0x6EE, 0x6EF] {
+        if c == k { return false }
+    }
+    !(c >= 0x688 && c <= 0x699) && !(c >= 0x6C4 && c <= 0x6CB) && c != 0x6CD && c != 0x6CF
+}
+
+fn joins_before(c: std.text.Char) -> bool { is_arabic_letter(c) }
+
+fn is_arabic_letter(c: std.text.Char) -> bool { (c >= 0x620 && c <= 0x64A && c != 0x621) || (c >= 0x66E && c <= 0x6D5 && c != 0x674 && c != 0x6D4 && c != 0x670) || c == 0x6EE || c == 0x6EF || (c >= 0x6FA && c <= 0x6FC) || c == 0x6FF }
+
+fn is_lam_alef(c: std.text.Char, next: std.text.Char) -> bool { c == 0x644 && (next == 0x622 || next == 0x623 || next == 0x625 || next == 0x627) }
+
+/// Brackets open to the other side.
+fn mirror(c: std.text.Char) -> std.text.Char {
+    let left: [std.text.Char; 4] = [0x28, 0x5B, 0x7B, 0xAB]
+    let right: [std.text.Char; 4] = [0x29, 0x5D, 0x7D, 0xBB]
+    for i in 0..4u64 {
+        if c == left[i] { return right[i] }
+        if c == right[i] { return left[i] }
+    }
+    c
+}
+
+/// A word of a text that is written from right to left, with its letters in the order in which they
+/// stand on the screen from the left. Numbers and Latin letters inside keep their own order. Joiners
+/// around each Arabic letter keep the shape that it had between its neighbours.
+pub fn mirrored(word: str) -> str {
+    let chars: Vec<std.text.Char> = []
+    for c in word.chars() { chars.push(c) }
+    // Parts from the right end of the screen to the left.
+    let parts: Vec<str> = []
+    // The last letter, if it reaches out for the next one.
+    let open = false
+    let i: u64 = 0
+    while i < chars.len() {
+        let c = chars[i]
+        let part = ""
+        if is_leftward(c) {
+            let end = i + 1
+            if end < chars.len() && is_lam_alef(c, chars[end]) { end += 1 }
+            let last = chars[end - 1]
+            while end < chars.len() && is_mark(chars[end]) { end += 1 }
+            let before = open && joins_before(c)
+            let after = joins_next(last) && end < chars.len() && joins_before(chars[end])
+            if before { part.push_char(JOINER) }
+            for k in i..end { part.push_char(chars[k]) }
+            if after { part.push_char(JOINER) }
+            if joins_before(c) { part.push_char(NON_JOINER) }
+            open = after
+            i = end
+        } else if std.text.is_alphanumeric(c) {
+            let end = i + 1
+            // A number keeps the separators inside it, as in 3.5 or 12:30.
+            while end < chars.len() && !is_leftward(chars[end]) && (std.text.is_alphanumeric(chars[end]) || (end + 1 < chars.len() && std.text.is_alphanumeric(chars[end + 1]) && !is_leftward(chars[end + 1]))) { end += 1 }
+            for k in i..end { part.push_char(chars[k]) }
+            open = false
+            i = end
+        } else {
+            part.push_char(mirror(c))
+            open = false
+            i += 1
+        }
+        parts.push(part)
+    }
+    let out = ""
+    let k = parts.len()
+    while k > 0 { k -= 1; out.push(parts[k]) }
+    out
+}

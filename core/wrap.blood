@@ -98,15 +98,6 @@ fn starts_syllable(chars: [std.text.Char], i: u64) -> bool {
     c >= 0x1780 && c <= 0x17B3 && before != 0x17D2
 }
 
-/// Whether the text is written from right to left: its first letter says so.
-pub fn is_right_to_left(text: str) -> bool {
-    for c in text.chars() {
-        if (c >= 0x590 && c <= 0x8FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFC) { return true }
-        if std.text.is_alphanumeric(c) { return false }
-    }
-    false
-}
-
 /// Minutes and seconds, as in `1:05`.
 pub fn clock(ms: u64) -> str {
     let s = ms / 1000
