@@ -58,11 +58,10 @@ test "what one way started, another can finish" {
 }
 
 test "Enter ends a recording however it was started" {
-    assert run([(.Toggle, 0), (.Send, 2000), (.Toggle, 3000)]) == [Action.Listen, Action.Send, Action.Listen]
-    assert run([(.HoldDown, 0), (.None, 300), (.Send, 2000), (.HoldUp, 2200)]) == [Action.Prepare, Action.Listen, Action.Send]
-    assert run([(.MouseDown, 0), (.Send, 900), (.MouseUp, 1000)]) == [Action.Listen, Action.Send]
-    assert run([(.Send, 0)]).is_empty()
-    assert run([(.Toggle, 0), (.Write, 2000), (.Write, 2100)]) == [Action.Listen, Action.Write]
+    assert run([(.Toggle, 0), (.Write, 2000), (.Toggle, 3000)]) == [Action.Listen, Action.Write, Action.Listen]
+    assert run([(.HoldDown, 0), (.None, 300), (.Write, 2000), (.HoldUp, 2200)]) == [Action.Prepare, Action.Listen, Action.Write]
+    assert run([(.MouseDown, 0), (.Write, 900), (.MouseUp, 1000)]) == [Action.Listen, Action.Write]
+    assert run([(.Write, 0)]).is_empty()
 }
 
 test "whatever is pressed, the microphone is open exactly while it should be" (seed: u64, mut random: std.Tape) {
@@ -71,9 +70,9 @@ test "whatever is pressed, the microphone is open exactly while it should be" (s
     let now: u64 = 0
     for _ in 0..40u64 {
         now += random.pick(400)
-        match t.step(Event.from_code(random.pick(11).to_u32()), now) {
+        match t.step(Event.from_code(random.pick(10).to_u32()), now) {
             .Prepare | .Listen => open = true
-            .Finish | .Write | .Send | .Drop => { assert open; open = false }
+            .Finish | .Write | .Drop => { assert open; open = false }
             .None => {}
         }
         assert open == t.is_open()

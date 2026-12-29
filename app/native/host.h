@@ -19,8 +19,7 @@ enum {
     DICTULA_EV_CANCEL = 5,     /* Escape while listening */
     DICTULA_EV_MOUSE_DOWN = 6, /* the mouse button chosen for listening */
     DICTULA_EV_MOUSE_UP = 7,
-    DICTULA_EV_SEND = 9,       /* Enter while listening: write, then press it */
-    DICTULA_EV_WRITE = 10,     /* the paper plane on the overlay: write */
+    DICTULA_EV_WRITE = 9,      /* Enter while listening, or the paper plane on the overlay */
     DICTULA_EV_WAKE = 8        /* settings changed, or the app is closing */
 };
 
@@ -57,13 +56,13 @@ void dictula_smooth(int32_t on);
 /* The shortcut starts and stops listening. The hold key, a virtual key or 0, listens while it is
  * down. Ctrl and Alt keep their usual work as a hold key; other keys do nothing else meanwhile.
  * The mouse buttons are VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2 or 0, and do nothing else either.
- * The second one presses Enter, and works like that key while listening. */
+ * The second one presses Enter, or while listening writes the text. */
 void dictula_keys_set(uint32_t shortcut, uint32_t hold_key, uint32_t mouse_button, uint32_t enter_button);
 /* While on, the next key combination is recorded instead of acted on. */
 void dictula_shortcut_record(int32_t on);
 uint32_t dictula_shortcut_recorded(void);
 size_t dictula_shortcut_name(uint32_t packed, uint8_t *out, size_t cap);
-/* Escape and Enter are swallowed and reported as CANCEL and SEND only while this is on. */
+/* Escape and Enter are swallowed and reported as CANCEL and WRITE only while this is on. */
 void dictula_cancel_key(int32_t on);
 /* Reports DICTULA_EV_CANCEL, as if Escape had been pressed. */
 void dictula_cancel(void);
@@ -89,10 +88,9 @@ void dictula_mic_pretend(const float *samples, size_t count);
 /* Plays 16-bit mono samples in the background. */
 void dictula_play(const int16_t *samples, size_t count, uint32_t rate);
 
-/* Puts text on the clipboard and, if paste is set, sends Ctrl+V, followed by Enter if enter
- * is set too. Unless keep is set, what was on the clipboard before comes back afterwards.
+/* Puts text on the clipboard and, if paste is set, sends Ctrl+V. Unless keep is set, what was on the clipboard before comes back afterwards.
  * 0 on success. */
-int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t paste, int32_t keep, int32_t enter);
+int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t paste, int32_t keep);
 
 void dictula_tray_state(uint32_t state);
 int32_t dictula_autostart_get(void);

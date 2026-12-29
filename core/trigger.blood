@@ -4,7 +4,7 @@ namespace dictula.core
 
 /// What happened on the keyboard, numbered as in `app/native/host.h`.
 @derive(Copy, Eq, Show)
-pub enum Event { None, Toggle, HoldDown, HoldUp, HoldCombo, Cancel, MouseDown, MouseUp, Send, Write }
+pub enum Event { None, Toggle, HoldDown, HoldUp, HoldCombo, Cancel, MouseDown, MouseUp, Write }
 
 pub fn Event.from_code(code: u32) -> Event {
     match code {
@@ -15,8 +15,7 @@ pub fn Event.from_code(code: u32) -> Event {
         5 => .Cancel
         6 => .MouseDown
         7 => .MouseUp
-        9 => .Send
-        10 => .Write
+        9 => .Write
         _ => .None
     }
 }
@@ -50,10 +49,8 @@ pub enum Action {
     Listen
     /// Recognize what was said and write it.
     Finish
-    /// The same, asked for with the paper plane.
+    /// The same, asked for with Enter or the paper plane.
     Write
-    /// The same, and press Enter after it.
-    Send
     /// Throw the recording away.
     Drop
 }
@@ -85,7 +82,6 @@ pub fn Trigger.step(mut t: Trigger, event: Event, now_ms: u64) -> Action {
         (.Toggled, .MouseDown) => { t = .Idle; .Finish }
         (.Held, .HoldUp) => { t = .Idle; .Finish }
         (.Toggled, .Toggle) => { t = .Idle; .Finish }
-        (.Held | .Toggled | .Clicking { .. }, .Send) => { t = .Idle; .Send }
         (.Held | .Toggled | .Clicking { .. }, .Write) => { t = .Idle; .Write }
         (.Held | .Toggled, .Cancel) => { t = .Idle; .Drop }
         _ => .None

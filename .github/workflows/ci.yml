@@ -60,6 +60,10 @@ jobs:
         shell: powershell
         run: scripts/build.ps1
 
+      - name: Try dictation
+        shell: powershell
+        run: scripts/test-dictation.ps1
+
       - name: Pack the installer
         shell: powershell
         run: scripts/package.ps1

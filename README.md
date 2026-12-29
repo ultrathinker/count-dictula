@@ -24,8 +24,8 @@ you are still talking. Everything runs on your own processor: no cloud, no accou
 
 - **Live text.** Words appear while you speak, and the last three lines stay in view.
 - **Three ways to wake him.** Press a shortcut and press it again, hold a key, or use a side button of the mouse.
-- **Write or send.** Press the shortcut again or click the paper plane, and the text is written where your cursor is. Press Enter instead, and it is sent too. Esc throws it away.
-- **A mouse button for Enter.** Talk with one side button, send with the other.
+- **Easy to finish.** Press the shortcut again, press Enter or click the paper plane, and the text is written where your cursor is. Esc throws it away.
+- **A mouse button for Enter.** Talk with one side button, look at the text, and send it with the other.
 - **80 languages and scripts.** English, Russian and Ukrainian come with the program. The others are one click and 30 to 40 MB away, and then work offline too.
 - **More than one at a time.** Choose all the languages you speak, and the Count hears which one it is.
 - **Your own words.** Give him names and terms he should expect.
@@ -55,7 +55,7 @@ info*, then *Run anyway*. `SHA256SUMS.txt` in the release lets you check the fil
 | Hold and talk | right <kbd>Ctrl</kbd> | right Alt, Caps Lock, Menu, off |
 | Mouse button to talk: click twice, or hold | off | back, forward, middle |
 | Mouse button for Enter | off | back, forward, middle |
-| Write and send, while talking | <kbd>Enter</kbd> | |
+| Write it, while talking | <kbd>Enter</kbd> or the paper plane | |
 | Forget it, while talking | <kbd>Esc</kbd> | |
 
 ## Privacy

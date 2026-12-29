@@ -31,7 +31,7 @@ pub struct Settings {
     pub hold: HoldKey = .RightCtrl
     /// Click to start and again to stop, or hold it and talk.
     pub mouse: MouseButton = .Off
-    /// Presses Enter, or while listening writes the text and sends it.
+    /// Presses Enter, or while listening writes the text.
     pub enter: MouseButton = .Off
     /// Empty for the microphone Windows uses by default.
     pub microphone: str = ""

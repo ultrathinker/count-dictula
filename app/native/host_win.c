@@ -206,7 +206,7 @@ static LRESULT CALLBACK on_key(int code, WPARAM wp, LPARAM lp) {
 
     /* Enter while listening. With Shift or Alt it means something else to most programs. */
     if (vk == VK_RETURN && ((g_cancel_on && !(modifiers_now() & ~(uint32_t)DICTULA_MOD_CTRL)) || g_return_down)) {
-        if (down && !g_return_down) send_event(DICTULA_EV_SEND);
+        if (down && !g_return_down) send_event(DICTULA_EV_WRITE);
         g_return_down = down;
         return 1;
     }
@@ -259,7 +259,7 @@ static LRESULT CALLBACK on_mouse(int code, WPARAM wp, LPARAM lp) {
         }
         if ((down && button == g_enter_button) || (up && button == g_enter_held)) {
             /* A hook must be quick, so the key is pressed after it returns. */
-            if (down && g_cancel_on) send_event(DICTULA_EV_SEND);
+            if (down && g_cancel_on) send_event(DICTULA_EV_WRITE);
             else if (down || g_enter_down) PostMessageW(g_host_window, WM_ENTER_KEY, down, 0);
             g_enter_down = down && !g_cancel_on;
             g_enter_held = down ? button : 0;
@@ -858,7 +858,7 @@ static bool paste(void) {
     return SendInput(n, keys, sizeof *keys) == n;
 }
 
-int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32_t keep, int32_t enter) {
+int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32_t keep) {
     wchar_t *wide = to_wide(text, len);
     if (!wide) return 1;
     Saved before = {.count = 0};
@@ -873,13 +873,6 @@ int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32
     if (ok && do_paste) {
         Sleep(30);
         ok = paste();
-        if (ok && enter) {
-            Sleep(150); /* let the text arrive before it is sent */
-            INPUT keys[2];
-            send_key(&keys[0], VK_RETURN, false);
-            send_key(&keys[1], VK_RETURN, true);
-            ok = SendInput(2, keys, sizeof *keys) == 2;
-        }
         /* The target reads the clipboard after it handles the keys, so the old text waits a little. */
         if (!keep) Sleep(350);
     }

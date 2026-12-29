@@ -37,8 +37,7 @@ fn take(mut r: Recording, ears: Ears, settings: dictula.core.Settings, board: st
     Host.ui_wake()
 }
 
-/// Recognizes the rest of the recording and writes the text where the user is typing. After `.Send`
-/// it presses Enter too, which sends the message in a chat.
+/// Recognizes the rest of the recording and writes the text where the user is typing.
 fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) needs { Host, Speech } {
     // From here on the overlay stays only if there are words to finish.
     set_phase(board, .Writing)
@@ -59,9 +58,9 @@ fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, board: std
     if text.trim().is_empty() {
         Host.play(dictula.core.Cue.Nothing.samples(settings.volume), dictula.core.RATE)
     } else {
-        let cue = if how == .Send || how == .Write { dictula.core.Cue.Send } else { dictula.core.Cue.Stop }
+        let cue = if how == .Write { dictula.core.Cue.Send } else { dictula.core.Cue.Stop }
         Host.play(cue.samples(settings.volume), dictula.core.RATE)
-        let sent = Host.deliver(text.trim(), if settings.paste { 1 } else { 0 }, if settings.keep || !settings.paste { 1 } else { 0 }, if how == .Send { 1 } else { 0 })
+        let sent = Host.deliver(text.trim(), if settings.paste { 1 } else { 0 }, if settings.keep || !settings.paste { 1 } else { 0 })
         if sent != 0 { notify(board, "Could not reach the clipboard") }
     }
     r.close()
@@ -124,7 +123,7 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) n
                 Host.cancel_key(1)
                 set_phase(board, .Listening)
             }
-            .Finish | .Write | .Send => {
+            .Finish | .Write => {
                 Host.cancel_key(0)
                 finish(mut recording, mut ears, action, board, settings, mut pcm)
             }

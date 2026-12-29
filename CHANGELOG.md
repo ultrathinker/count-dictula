@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 The first release.
 
 - Offline voice typing into any window, with the words shown while you speak
-- Start with a shortcut, a held key or a mouse button; Enter writes and sends, Esc forgets
+- Start with a shortcut, a held key or a mouse button; Enter writes, Esc forgets
 - A mouse button that presses Enter
 - 80 languages and scripts: English, Russian and Ukrainian included, others to download
 - Several languages at once, told apart by the first words
