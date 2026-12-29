@@ -27,7 +27,8 @@ fn section_height(rows: u64) -> f32 { HEAD + rows.to_f32() * ROW + PAD * 2.0 }
 const HOLD_LABELS: [str; 5] = ["Off", "Right Ctrl", "Right Alt", "Caps Lock", "Menu key"]
 const MOUSE_LABELS: [str; 4] = ["Off", "Back button", "Forward button", "Middle button"]
 const OVERLAY_LABELS: [str; 3] = ["The words", "My voice", "Nothing"]
-const LANGUAGE_LABELS: [str; 3] = ["English", "Russian", "Ukrainian"]
+/// Up to this many choices fit side by side; more of them become a list.
+const SIDE_BY_SIDE: u64 = 3
 
 const CARD_W: f32 = SETTINGS_W - EDGE * 2.0 - 6.0 - (TUBE_W - 3.0)
 
@@ -86,7 +87,6 @@ fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
 fn hold_index(k: dictula.core.HoldKey) -> u64 { match k { .Off => 0, .RightCtrl => 1, .RightAlt => 2, .CapsLock => 3, .Menu => 4 } }
 fn mouse_index(b: dictula.core.MouseButton) -> u64 { match b { .Off => 0, .Back => 1, .Forward => 2, .Middle => 3 } }
 fn overlay_index(o: dictula.core.Overlay) -> u64 { match o { .Words => 0, .Voice => 1, .Off => 2 } }
-fn language_index(l: dictula.core.Language) -> u64 { match l { .English => 0, .Russian => 1, .Ukrainian => 2 } }
 
 pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
@@ -142,7 +142,7 @@ fn page(s: State, mut v: ui.View<Msg>) {
                 pick_list(mut v, "mic", s.mic_names, s.mic_at, s.menu == .Mic, 330.0, .Open(.Mic)) { i => .Mic(i) }
             }
             line(mut v, "language", "I speak", "") { mut v =>
-                choices(mut v, "language", LANGUAGE_LABELS, language_index(st.language), 300.0) { i => .Language(i) }
+                language_choice(s, mut v)
             }
         }
         section(mut v, s, 2, "WRITING") { mut v =>
@@ -161,6 +161,20 @@ fn page(s: State, mut v: ui.View<Msg>) {
             }
             toggle(mut v, "autostart", "Rise when Windows starts", s.autostart, .Autostart)
         }
+    }
+}
+
+fn language_choice(s: State, mut v: ui.View<Msg>) {
+    let labels: Vec<str> = []
+    let chosen: u64 = 0
+    for i in 0..dictula.core.LANGUAGES.len() {
+        labels.push(dictula.core.LANGUAGES[i].label())
+        if dictula.core.LANGUAGES[i] == s.settings.language { chosen = i }
+    }
+    if labels.len() <= SIDE_BY_SIDE {
+        choices(mut v, "language", labels, chosen, 300.0) { i => .Language(i) }
+    } else {
+        pick_list(mut v, "language", labels, .Some(chosen), s.menu == .Language, 300.0, .Open(.Language)) { i => .Language(i) }
     }
 }
 

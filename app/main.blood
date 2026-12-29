@@ -6,7 +6,7 @@ pub enum Win { Settings, Overlay }
 
 /// The drop-down list that is open.
 @derive(Copy, Eq, Show)
-pub enum Menu { None, Hold, Mouse, Mic }
+pub enum Menu { None, Hold, Mouse, Mic, Language }
 
 pub enum Msg {
     CloseSettings
@@ -122,7 +122,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Hold { index } => s.settings.hold = [dictula.core.HoldKey.Off, .RightCtrl, .RightAlt, .CapsLock, .Menu][index]
         .Mouse { index } => s.settings.mouse = [dictula.core.MouseButton.Off, .Back, .Forward, .Middle][index]
         .Mic { index } => { s.settings.microphone = s.mics[index].id.clone(); s.mic_at = .Some(index) }
-        .Language { index } => s.settings.language = [dictula.core.Language.English, .Russian, .Ukrainian][index]
+        .Language { index } => s.settings.language = dictula.core.LANGUAGES[index]
         .Paste => s.settings.paste = !s.settings.paste
         .Keep => s.settings.keep = !s.settings.keep
         .Overlay { index } => s.settings.overlay = [dictula.core.Overlay.Words, .Voice, .Off][index]

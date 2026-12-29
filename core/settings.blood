@@ -4,9 +4,17 @@ namespace dictula.core
 @derive(std.Json, Copy, Eq, Show)
 pub enum Language { English, Russian, Ukrainian }
 
+/// Every language of the speech model, in the order the settings show them.
+pub const LANGUAGES: [Language; 3] = [.English, .Russian, .Ukrainian]
+
 /// The recognizer's name for `language`.
 pub fn Language.code(language: Language) -> str {
     match language { .English => "en", .Russian => "ru", .Ukrainian => "uk" }
+}
+
+/// The name people read.
+pub fn Language.label(language: Language) -> str {
+    match language { .English => "English", .Russian => "Russian", .Ukrainian => "Ukrainian" }
 }
 
 @derive(std.Json, Copy, Eq, Show)

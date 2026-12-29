@@ -19,6 +19,13 @@ test "impossible values are repaired" {
     assert s.volume == 100 && s.shortcut == Settings {}.shortcut
 }
 
+test "every language is listed once and has a code of its own" {
+    for i in 0..LANGUAGES.len() {
+        assert LANGUAGES[i].code().len() == 2 && !LANGUAGES[i].label().is_empty()
+        for k in 0..i { assert LANGUAGES[k].code() != LANGUAGES[i].code() }
+    }
+}
+
 test "the word list skips blanks" {
     let s = Settings { words: " uno, , dos ,tres," }
     assert s.word_list() == ["uno", "dos", "tres"]
