@@ -917,7 +917,9 @@ static void send_key(INPUT *input, WORD vk, bool up) {
     *input = (INPUT){.type = INPUT_KEYBOARD};
     input->ki.wVk = vk;
     input->ki.wScan = (WORD)MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
-    input->ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    /* Without this mark Windows takes the right Ctrl and Alt for the left ones. */
+    bool extended = vk == VK_RCONTROL || vk == VK_RMENU || vk == VK_LWIN || vk == VK_RWIN;
+    input->ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0u) | (extended ? KEYEVENTF_EXTENDEDKEY : 0u);
     input->ki.dwExtraInfo = OWN_INPUT;
 }
 

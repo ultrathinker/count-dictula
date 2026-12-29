@@ -86,7 +86,7 @@ $box.Multiline = $true
 $form.Controls.Add($box)
 $script:enters = 0
 $script:atEnter = ''
-$box.Add_KeyDown({ if ($_.KeyCode -eq 'Return') { $script:enters++; $script:atEnter = $box.Text } })
+$box.Add_KeyDown({ if ($_.KeyCode -eq 'Return' -and $_.Modifiers -eq 'None') { $script:enters++; $script:atEnter = $box.Text } })
 $form.Show()
 $count = Start-Process $Exe -ArgumentList '--tray', '--settings', "`"$settings`"", '--microphone', "`"$wav`"" -PassThru
 try {
@@ -150,6 +150,14 @@ try {
     Assert $wrote 'Enter writes the text while the hold key is still down'
     Wait-For { $false } 1 | Out-Null
     Assert ($script:enters -eq 4) 'and does not reach the window either'
+
+    $box.Text = ''
+    [Trial.Win]::keybd_event(0xA5, 0, 1, [UIntPtr]::Zero)
+    Wait-For { $false } 5 | Out-Null
+    Click-Forward
+    $sent = Wait-For { $script:enters -eq 5 } 15
+    [Trial.Win]::keybd_event(0xA5, 0, 3, [UIntPtr]::Zero)
+    Assert ($sent -and $script:atEnter -match 'write down every word') 'the mouse button sends while the hold key is still down'
 
     $box.Text = ''
     Press $shortcut
