@@ -1,7 +1,7 @@
 namespace dictula.core
 
 test "settings survive a round trip" {
-    let s = Settings { shortcut: 0x20041, hold: .CapsLock, mouse: .Forward, microphone: "mic {1}", language: .Ukrainian, overlay: .Voice, volume: 55, words: "Blood, Dictula" }
+    let s = Settings { shortcut: 0x20041, hold: .CapsLock, mouse: .Forward, enter: .Middle, microphone: "mic {1}", language: .Ukrainian, overlay: .Voice, volume: 55, words: "Blood, Dictula" }
     assert Settings.parse(s.to_text()) == s
 }
 
@@ -17,6 +17,16 @@ test "damaged settings become the defaults" {
 test "impossible values are repaired" {
     let s = Settings.parse(r#"{"volume": 900, "shortcut": 0}"#)
     assert s.volume == 100 && s.shortcut == Settings {}.shortcut
+}
+
+test "a mouse button has one job, the one given last" {
+    let s = Settings { mouse: .Back }
+    s.set_enter(.Forward)
+    assert s.mouse == .Back && s.enter == .Forward
+    s.set_enter(.Back)
+    assert s.mouse == .Off && s.enter == .Back
+    s.set_mouse(.Back)
+    assert s.mouse == .Back && s.enter == .Off
 }
 
 test "every language is listed once and has a code of its own" {

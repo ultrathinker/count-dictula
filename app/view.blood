@@ -2,7 +2,7 @@
 namespace dictula
 
 pub const SETTINGS_W: f32 = 660.0
-pub const SETTINGS_H: f32 = HEADER + 11.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE + BOTTOM
+pub const SETTINGS_H: f32 = HEADER + 12.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE + BOTTOM
 pub const OVERLAY_W: f32 = 600.0
 pub const OVERLAY_H: f32 = 152.0
 /// Without the words the overlay is a small pill, wider when it has something to say.
@@ -12,15 +12,15 @@ pub const NOTICE_W: f32 = 430.0
 
 const EDGE: f32 = 16.0
 /// Room for the ornament under the last card.
-const BOTTOM: f32 = 46.0
-const HEADER: f32 = CREST + 14.0
-const ROW: f32 = 38.0
+const BOTTOM: f32 = 42.0
+const HEADER: f32 = CREST + 10.0
+const ROW: f32 = 36.0
 const HEAD: f32 = 28.0
-const PAD: f32 = 11.0
-const GAP: f32 = 11.0
+const PAD: f32 = 10.0
+const GAP: f32 = 9.0
 
 /// How many lines each section has, from the top.
-const SECTIONS: [u64; 4] = [3, 2, 4, 2]
+const SECTIONS: [u64; 4] = [4, 2, 4, 2]
 
 fn section_height(rows: u64) -> f32 { HEAD + rows.to_f32() * ROW + PAD * 2.0 }
 
@@ -133,8 +133,11 @@ fn page(s: State, mut v: ui.View<Msg>) {
             line(mut v, "hold", "Hold and talk", "") { mut v =>
                 pick_list(mut v, "hold", HOLD_LABELS, .Some(hold_index(st.hold)), s.menu == .Hold, 190.0, .Open(.Hold)) { i => .Hold(i) }
             }
-            line(mut v, "mouse", "Mouse button", "click twice, or hold") { mut v =>
+            line(mut v, "mouse", "Mouse button to talk", "click twice, or hold") { mut v =>
                 pick_list(mut v, "mouse", MOUSE_LABELS, .Some(mouse_index(st.mouse)), s.menu == .Mouse, 190.0, .Open(.Mouse)) { i => .Mouse(i) }
+            }
+            line(mut v, "enter", "Mouse button for Enter", "") { mut v =>
+                pick_list(mut v, "enter", MOUSE_LABELS, .Some(mouse_index(st.enter)), s.menu == .Enter, 190.0, .Open(.Enter)) { i => .Enter(i) }
             }
         }
         section(mut v, s, 1, "EARS") { mut v =>

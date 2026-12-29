@@ -21,7 +21,7 @@ pub shareable extern service Host {
     fn ui_event() -> u32 = "dictula_ui_event"
     fn ui_wake() -> () = "dictula_ui_wake"
     fn smooth(on: i32) -> () = "dictula_smooth"
-    fn keys_set(shortcut: u32, hold_key: u32, mouse_button: u32) -> () = "dictula_keys_set"
+    fn keys_set(shortcut: u32, hold_key: u32, mouse_button: u32, enter_button: u32) -> () = "dictula_keys_set"
     fn shortcut_record(on: i32) -> () = "dictula_shortcut_record"
     fn shortcut_recorded() -> u32 = "dictula_shortcut_recorded"
     fn shortcut_name(packed: u32, mut out: [u8]) -> u64 = "dictula_shortcut_name"

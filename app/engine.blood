@@ -103,7 +103,7 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, dir: str) needs { H
         if id != settings_id {
             settings = board.with_mutex { mut b => b.settings.clone() }
             settings_id = id
-            Host.keys_set(settings.shortcut, settings.hold.code(), settings.mouse.code())
+            Host.keys_set(settings.shortcut, settings.hold.code(), settings.mouse.code(), settings.enter.code())
         }
         let wait: u32 = match trigger { .Idle => 60_000, .Waiting { .. } => 20, _ => 0 }
         let event = dictula.core.Event.from_code(Host.event_wait(wait))

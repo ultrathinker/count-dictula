@@ -47,6 +47,8 @@ pub struct Settings {
     pub hold: HoldKey = .RightCtrl
     /// Click to start and again to stop, or hold it and talk.
     pub mouse: MouseButton = .Off
+    /// Presses Enter, or while listening writes the text and sends it.
+    pub enter: MouseButton = .Off
     /// Empty for the microphone Windows uses by default.
     pub microphone: str = ""
     pub language: Language = .English
@@ -67,6 +69,17 @@ pub fn Settings.parse(text: str) -> Settings {
     if s.volume > 100 { s.volume = 100 }
     if s.shortcut == 0 { s.shortcut = CTRL_ALT_SPACE }
     s
+}
+
+/// One button cannot do both jobs: the choice made last wins.
+pub fn Settings.set_mouse(mut s: Settings, button: MouseButton) {
+    s.mouse = button
+    if s.enter == button { s.enter = .Off }
+}
+
+pub fn Settings.set_enter(mut s: Settings, button: MouseButton) {
+    s.enter = button
+    if s.mouse == button { s.mouse = .Off }
 }
 
 pub fn Settings.to_text(s: Settings) -> str {

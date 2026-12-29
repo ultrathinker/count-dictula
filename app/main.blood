@@ -6,7 +6,7 @@ pub enum Win { Settings, Overlay }
 
 /// The drop-down list that is open.
 @derive(Copy, Eq, Show)
-pub enum Menu { None, Hold, Mouse, Mic, Language }
+pub enum Menu { None, Hold, Mouse, Enter, Mic, Language }
 
 pub enum Msg {
     CloseSettings
@@ -15,6 +15,7 @@ pub enum Msg {
     Open { menu: Menu }
     Hold { index: u64 }
     Mouse { index: u64 }
+    Enter { index: u64 }
     Mic { index: u64 }
     Language { index: u64 }
     Paste
@@ -120,7 +121,8 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Record => s.recording = !s.recording
         .Open { menu } => if was != menu { s.menu = menu }
         .Hold { index } => s.settings.hold = [dictula.core.HoldKey.Off, .RightCtrl, .RightAlt, .CapsLock, .Menu][index]
-        .Mouse { index } => s.settings.mouse = [dictula.core.MouseButton.Off, .Back, .Forward, .Middle][index]
+        .Mouse { index } => s.settings.set_mouse([dictula.core.MouseButton.Off, .Back, .Forward, .Middle][index])
+        .Enter { index } => s.settings.set_enter([dictula.core.MouseButton.Off, .Back, .Forward, .Middle][index])
         .Mic { index } => { s.settings.microphone = s.mics[index].id.clone(); s.mic_at = .Some(index) }
         .Language { index } => s.settings.language = dictula.core.LANGUAGES[index]
         .Paste => s.settings.paste = !s.settings.paste

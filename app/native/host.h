@@ -53,8 +53,9 @@ void dictula_smooth(int32_t on);
 
 /* The shortcut starts and stops listening. The hold key, a virtual key or 0, listens while it is
  * down. Ctrl and Alt keep their usual work as a hold key; other keys do nothing else meanwhile.
- * The mouse button is VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2 or 0, and does nothing else either. */
-void dictula_keys_set(uint32_t shortcut, uint32_t hold_key, uint32_t mouse_button);
+ * The mouse buttons are VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2 or 0, and do nothing else either.
+ * The second one presses Enter, or while listening does what the send button does. */
+void dictula_keys_set(uint32_t shortcut, uint32_t hold_key, uint32_t mouse_button, uint32_t enter_button);
 /* While on, the next key combination is recorded instead of acted on. */
 void dictula_shortcut_record(int32_t on);
 uint32_t dictula_shortcut_recorded(void);
