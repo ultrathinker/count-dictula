@@ -26,7 +26,7 @@ pub enum Msg {
     Autostart
     /// The cross on the overlay, and the paper plane.
     Cancel
-    Send
+    Write
 }
 
 pub struct State {
@@ -54,7 +54,7 @@ pub struct State {
     looked_ns: u64 = 0
     started_ms: u64 = 0
     cancel: bool = false
-    send: bool = false
+    write: bool = false
     notice: str = ""
     notice_id: u64 = 0
     /// The overlay shows `notice` until then; 0 when there is none.
@@ -132,7 +132,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Volume { percent } => s.settings.volume = percent
         .Autostart => s.autostart = !s.autostart
         .Cancel => s.cancel = true
-        .Send => s.send = true
+        .Write => s.write = true
     }
 }
 
@@ -163,7 +163,7 @@ struct Applied {
 /// Carries out what the user changed in the window.
 fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<Board>>, file: str) needs { Host, std.sys.Fs } {
     if s.cancel { s.cancel = false; s.notice_until_ms = 0; Host.cancel() }
-    if s.send { s.send = false; Host.send() }
+    if s.write { s.write = false; Host.write() }
     if s.recording != done.recording {
         done.recording = s.recording
         Host.shortcut_record(if s.recording { 1 } else { 0 })
@@ -355,6 +355,7 @@ pub fn main() -> u8 {
         let folder: [u8; 1024] = [0; 1024]
         let folder_len = Host.dir_settings(mut folder)
         let file = "${text_of(folder, folder_len)}settings.json"
+        if args.len() == 1 && args[0] == "--quit" { return Host.quit_other().to_u8() }
         let in_tray = false
         let separate = false
         let at: u64 = 0
@@ -370,7 +371,7 @@ pub fn main() -> u8 {
                 file = args[at].clone()
                 separate = true
             } else {
-                std.sys.Stdio.eprintln("usage: count-dictula [--tray] [--settings FILE.json] [--microphone FILE.wav] | --transcribe FILE.wav [en|ru|uk]")
+                std.sys.Stdio.eprintln("usage: count-dictula [--tray] [--settings FILE.json] [--microphone FILE.wav] | --transcribe FILE.wav [en|ru|uk] | --quit")
                 return 2
             }
             at += 1

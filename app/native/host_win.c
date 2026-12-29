@@ -90,7 +90,7 @@ static void send_ui_event(uint32_t event) {
 
 void dictula_event_wake(void) { send_event(DICTULA_EV_WAKE); }
 void dictula_cancel(void) { send_event(DICTULA_EV_CANCEL); }
-void dictula_send(void) { send_event(DICTULA_EV_SEND); }
+void dictula_write(void) { send_event(DICTULA_EV_WRITE); }
 uint32_t dictula_ui_event(void) { return queue_pop(&g_ui_events); }
 
 uint32_t dictula_event_wait(uint32_t timeout_ms) {
@@ -130,7 +130,7 @@ static wchar_t *to_wide(const uint8_t *text, size_t len) {
 /* ---- shortcut ----------------------------------------------------------------------------- */
 
 static volatile LONG g_shortcut, g_hold_key, g_recording, g_recorded, g_cancel_on;
-static bool g_shortcut_down, g_escape_down, g_hold_down, g_hold_sent;
+static bool g_shortcut_down, g_escape_down, g_return_down, g_hold_down, g_hold_sent;
 static HHOOK g_hook, g_mouse_hook;
 static volatile LONG g_mouse_button, g_enter_button;
 static LONG g_enter_held; /* the button that went down for it, whatever is chosen when it comes up */
@@ -200,6 +200,13 @@ static LRESULT CALLBACK on_key(int code, WPARAM wp, LPARAM lp) {
             g_shortcut_down = true; /* its release belongs to the recording, not to dictation */
             send_ui_event(DICTULA_UI_SHORTCUT);
         }
+        return 1;
+    }
+
+    /* Enter while listening. With Shift or Alt it means something else to most programs. */
+    if (vk == VK_RETURN && ((g_cancel_on && !(modifiers_now() & ~(uint32_t)DICTULA_MOD_CTRL)) || g_return_down)) {
+        if (down && !g_return_down) send_event(DICTULA_EV_SEND);
+        g_return_down = down;
         return 1;
     }
 
@@ -426,6 +433,18 @@ static DWORD WINAPI host_thread(void *ready) {
     if (g_hook) UnhookWindowsHookEx(g_hook);
     if (g_mouse_hook) UnhookWindowsHookEx(g_mouse_hook);
     return 0;
+}
+
+int32_t dictula_host_quit_other(void) {
+    for (int tries = 0; tries < 50; tries++) {
+        HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\CountDictula.Running");
+        if (!running) return 0;
+        CloseHandle(running);
+        HWND other = FindWindowW(HOST_CLASS, NULL);
+        if (other && tries % 10 == 0) PostMessageW(other, WM_ENDSESSION, TRUE, 0);
+        Sleep(100);
+    }
+    return 1;
 }
 
 int32_t dictula_host_start(int32_t separate) {
@@ -747,15 +766,47 @@ static bool clipboard_open(void) {
     return false;
 }
 
-static wchar_t *clipboard_text(void) {
-    wchar_t *copy = NULL;
-    HANDLE data = GetClipboardData(CF_UNICODETEXT);
-    const wchar_t *text = data ? GlobalLock(data) : NULL;
-    if (text) {
-        copy = copy_wide(text);
-        GlobalUnlock(data);
+/* What was on the clipboard: a few formats, each a block of memory. Windows makes the related ones
+ * (plain text from Unicode, a bitmap from a DIB) by itself. */
+enum { SAVED_FORMATS = 32, SAVED_BYTES = 64 << 20 };
+typedef struct {
+    UINT format[SAVED_FORMATS];
+    HGLOBAL data[SAVED_FORMATS];
+    int count;
+} Saved;
+
+/* The clipboard is open. */
+static void clipboard_save(Saved *saved) {
+    size_t total = 0;
+    saved->count = 0;
+    for (UINT format = EnumClipboardFormats(0); format && saved->count < SAVED_FORMATS; format = EnumClipboardFormats(format)) {
+        if (format == CF_BITMAP || format == CF_PALETTE || format == CF_METAFILEPICT || format == CF_ENHMETAFILE || format == CF_OWNERDISPLAY) continue;
+        if (format >= CF_PRIVATEFIRST && format <= CF_GDIOBJLAST) continue;
+        HANDLE from = GetClipboardData(format);
+        size_t bytes = from ? GlobalSize(from) : 0;
+        if (bytes == 0 || (total += bytes) > SAVED_BYTES) continue;
+        const void *source = GlobalLock(from);
+        HGLOBAL copy = source ? GlobalAlloc(GMEM_MOVEABLE, bytes) : NULL;
+        void *target = copy ? GlobalLock(copy) : NULL;
+        if (target) {
+            memcpy(target, source, bytes);
+            GlobalUnlock(copy);
+            saved->format[saved->count] = format;
+            saved->data[saved->count++] = copy;
+        } else if (copy) {
+            GlobalFree(copy);
+        }
+        if (source) GlobalUnlock(from);
     }
-    return copy;
+}
+
+/* Puts it back if the clipboard is open, and forgets it either way. */
+static void clipboard_restore(Saved *saved, bool open) {
+    if (open) EmptyClipboard();
+    for (int i = 0; i < saved->count; i++) {
+        if (!open || !SetClipboardData(saved->format[i], saved->data[i])) GlobalFree(saved->data[i]);
+    }
+    saved->count = 0;
 }
 
 /* private_text: ask clipboard history and cloud sync not to store it. */
@@ -809,12 +860,12 @@ static bool paste(void) {
 int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32_t keep, int32_t enter) {
     wchar_t *wide = to_wide(text, len);
     if (!wide) return 1;
-    wchar_t *before = NULL;
+    Saved before = {.count = 0};
     if (!clipboard_open()) {
         free(wide);
         return 2;
     }
-    if (!keep) before = clipboard_text();
+    if (!keep) clipboard_save(&before);
     bool ok = clipboard_put(wide, !keep);
     CloseClipboard();
     DWORD ours = GetClipboardSequenceNumber();
@@ -831,12 +882,12 @@ int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32
         /* The target reads the clipboard after it handles the keys, so the old text waits a little. */
         if (!keep) Sleep(350);
     }
-    if (!keep && GetClipboardSequenceNumber() == ours && clipboard_open()) {
-        if (before) clipboard_put(before, true);
-        else EmptyClipboard();
-        CloseClipboard();
+    if (!keep) {
+        /* Not if somebody has copied something else meanwhile. */
+        bool open = GetClipboardSequenceNumber() == ours && clipboard_open();
+        clipboard_restore(&before, open);
+        if (open) CloseClipboard();
     }
-    free(before);
     free(wide);
     return ok ? 0 : 3;
 }

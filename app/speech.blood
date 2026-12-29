@@ -1,6 +1,9 @@
 /// TinyASR, the speech recognizer. `build/tinyasr/include/tinyasr.h` documents each call.
 namespace dictula
 
+/// The model the program comes with: the name of its file, and what the settings window shows.
+pub const MODEL: str = "en-ru-uk"
+
 @repr(transparent) @derive(Copy)
 pub struct Models { priv raw: u64 }
 
@@ -21,7 +24,7 @@ pub shareable extern service Speech {
 pub fn load_models(dir: str) -> Result<Models, str> needs { Speech } {
     let err: [u8; 256] = [0; 256]
     provide { std.mem.Arena } {
-        let asr = std.ffi.CStr.from_str("${dir}models\\en-ru-uk.tzf") catch { std.Malformed { .. } => return .Err("bad path") }
+        let asr = std.ffi.CStr.from_str("${dir}models\\${MODEL}.tzf") catch { std.Malformed { .. } => return .Err("bad path") }
         let vad = std.ffi.CStr.from_str("${dir}models\\silero_vad.onnx") catch { std.Malformed { .. } => return .Err("bad path") }
         match Speech.load(asr, vad, mut err) {
             .Some(models) => {

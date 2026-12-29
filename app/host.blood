@@ -15,6 +15,7 @@ pub const CORNER: u32 = 1
 
 pub shareable extern service Host {
     fn start(separate: i32) -> i32 = "dictula_host_start"
+    fn quit_other() -> i32 = "dictula_host_quit_other"
     fn stop() -> () = "dictula_host_stop"
     fn event_wait(timeout_ms: u32) -> u32 = "dictula_event_wait"
     fn event_wake() -> () = "dictula_event_wake"
@@ -27,7 +28,7 @@ pub shareable extern service Host {
     fn shortcut_name(packed: u32, mut out: [u8]) -> u64 = "dictula_shortcut_name"
     fn cancel_key(on: i32) -> () = "dictula_cancel_key"
     fn cancel() -> () = "dictula_cancel"
-    fn send() -> () = "dictula_send"
+    fn write() -> () = "dictula_write"
     fn mic_refresh() -> u32 = "dictula_mic_refresh"
     fn mic_name(index: u32, mut out: [u8]) -> u64 = "dictula_mic_name"
     fn mic_id(index: u32, mut out: [u8]) -> u64 = "dictula_mic_id"

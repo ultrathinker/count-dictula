@@ -119,6 +119,7 @@ fn page(s: State, mut v: ui.View<Msg>) {
             v.col("names", ui.Box { gap: 2.0 }) { mut v =>
                 v.text("name", "Count Dictula", v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(23.0, ui.FACE_BOLD) }))
                 v.text("slogan", "Offline voice typing, written in Blood", v.style(ui.Style { color: .Some(muted()) }))
+                v.text("model", "Model: TinyASR ${MODEL}", v.style(ui.Style { color: .Some(muted().with_alpha(0.7)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
             }
             v.space()
             v.text("status", status(s), v.style(ui.Style { color: .Some(if s.phase == .Broken { rgb(0xFF6B78) } else { muted() }), pad: ui.Insets { left: 0.0, top: 34.0, right: 34.0, bottom: 0.0 } }))
@@ -205,8 +206,7 @@ pub fn draw_overlay(s: State, mut v: ui.View<Msg>) {
         spoken(s, mut v)
         header(s, mut v)
         if s.phase == .Listening {
-            // Writes the text and sends it.
-            round_button(mut v, "send", "Send", OVERLAY_W - 52.0, OVERLAY_H - 52.0, 38.0, .Send) { mut c, ink => paper_plane(mut c, 18.2, 19.4, 0.86, ink) }
+            round_button(mut v, "write", "Write it", OVERLAY_W - 52.0, OVERLAY_H - 52.0, 38.0, .Write) { mut c, ink => paper_plane(mut c, 18.2, 19.4, 0.86, ink) }
         }
     }
 }
@@ -270,7 +270,7 @@ fn draw_small(s: State, mut v: ui.View<Msg>) {
             small_voice(mut v, s.voice, s.phase == .Writing, s.flow, 42.0, size.w - 84.0, size.h)
             if s.phase == .Listening {
                 round_button(mut v, "cancel", "Cancel", 9.0, 8.0, 24.0, .Cancel) { mut c, ink => cross(mut c, 12.0, 12.0, 3.4, ink) }
-                round_button(mut v, "send", "Send", size.w - 34.0, 7.0, 26.0, .Send) { mut c, ink => paper_plane(mut c, 12.6, 13.2, 0.6, ink) }
+                round_button(mut v, "write", "Write it", size.w - 34.0, 7.0, 26.0, .Write) { mut c, ink => paper_plane(mut c, 12.6, 13.2, 0.6, ink) }
             }
         }
     }
