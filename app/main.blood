@@ -448,9 +448,7 @@ pub fn main() -> u8 {
         if args.len() > 1 && args[0] == "--transcribe" { return transcribe(folders, args) }
         // `--microphone FILE.wav` hears a recording instead of the microphone, to try the program out.
         // Anything unexpected ends the program: it must never listen to the room by mistake.
-        let folder: [u8; 1024] = [0; 1024]
-        let folder_len = Host.dir_settings(mut folder)
-        let file = "${text_of(folder, folder_len)}settings.json"
+        let file = ""
         if args.len() == 1 && args[0] == "--quit" { return Host.quit_other().to_u8() }
         let in_tray = false
         let separate = false
@@ -472,6 +470,11 @@ pub fn main() -> u8 {
                 return 2
             }
             at += 1
+        }
+        if !separate {
+            let folder: [u8; 1024] = [0; 1024]
+            let folder_len = Host.dir_settings(mut folder)
+            file = "${text_of(folder, folder_len)}settings.json"
         }
         match Host.start(if separate { 1 } else { 0 }) {
             0 => {}
