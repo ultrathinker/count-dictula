@@ -1,13 +1,19 @@
 namespace dictula.core
 
 test "settings survive a round trip" {
-    let s = Settings { shortcut: 0x20041, hold: .CapsLock, mouse: .Forward, enter: .Middle, microphone: "mic {1}", language: "uk", overlay: .Voice, volume: 55, words: "Blood, Dictula" }
+    let s = Settings { shortcut: 0x20041, hold: .CapsLock, mouse: .Forward, enter: .Middle, microphone: "mic {1}", language: "uk", overlay: .Voice, volume: 55, words: "Blood, Dictula", look: .Plain }
     assert Settings.parse(s.to_text()) == s
 }
 
 test "missing and unknown settings fall back to defaults" {
     let s = Settings.parse(r#"{"hold": "Menu", "from_the_future": [1, 2]}"#)
     assert s.hold == .Menu && s.paste && s.language == "en"
+}
+
+test "settings from before there were two looks keep the first one" {
+    let s = Settings.parse(r#"{"shortcut": 131137, "volume": 55, "words": "Blood"}"#)
+    assert s.look == .Dracula && s.shortcut == 0x20041 && s.volume == 55 && s.words == "Blood"
+    assert Settings.parse(r#"{"look": "Plain"}"#).look == .Plain
 }
 
 test "damaged settings become the defaults" {
