@@ -1,0 +1,30 @@
+namespace dictula.core
+
+fn wav(rate: u32, samples: [i16]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    let bytes = samples.len().to_u32() * 2
+    b.push_str("RIFF")
+    b.push_u32_le(36 + bytes)
+    b.push_str("WAVEfmt ")
+    b.push_u32_le(16)
+    b.push_u16_le(1)
+    b.push_u16_le(1)
+    b.push_u32_le(rate)
+    b.push_u32_le(rate * 2)
+    b.push_u16_le(2)
+    b.push_u16_le(16)
+    b.push_str("data")
+    b.push_u32_le(bytes)
+    for s in samples { b.push_u16_le(s.to_u16()) }
+    b.into_vec()
+}
+
+test "a WAV file gives its samples" {
+    assert read_wav(wav(16000, [0, 16384, -32768])) == .Some([0.0, 0.5, -1.0])
+}
+
+test "other rates, cut-off files and other data are refused, not misread" {
+    assert read_wav(wav(44100, [1, 2])).is_none()
+    assert read_wav("RIFF").is_none()
+    assert read_wav(wav(16000, [])[0..40]).is_none()
+}

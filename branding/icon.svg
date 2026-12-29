@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5B1030"/>
+      <stop offset="1" stop-color="#22081A"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="10" y="10" width="236" height="236" rx="54"/></clipPath>
+  </defs>
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#night)"/>
+  <g clip-path="url(#tile)">
+    <!-- moon -->
+    <circle cx="128" cy="112" r="92" fill="#7A1B3F"/>
+    <!-- cape: black outside, red lining -->
+    <path d="M22 96 L92 160 L128 256 L10 256 L10 196 Z" fill="#0D0610"/>
+    <path d="M234 96 L164 160 L128 256 L246 256 L246 196 Z" fill="#0D0610"/>
+    <path d="M36 122 L92 166 L116 246 L70 246 Z" fill="#E11D2E"/>
+    <path d="M220 122 L164 166 L140 246 L186 246 Z" fill="#E11D2E"/>
+    <!-- shirt and bow tie -->
+    <path d="M88 160 L168 160 L128 256 Z" fill="#F6ECEF"/>
+    <!-- ears -->
+    <path d="M66 118 L40 78 L78 92 Z" fill="#F6ECEF"/>
+    <path d="M190 118 L216 78 L178 92 Z" fill="#F6ECEF"/>
+    <!-- face -->
+    <path d="M66 92 C66 48 96 34 128 34 C160 34 190 48 190 92 C190 142 166 182 128 182 C90 182 66 142 66 92 Z" fill="#F6ECEF"/>
+    <!-- hair with a widow's peak -->
+    <path d="M60 104 C52 44 88 20 128 20 C168 20 204 44 196 104 C190 86 180 72 166 66 C150 62 136 72 128 92 C120 72 106 62 90 66 C76 72 66 86 60 104 Z" fill="#0D0610"/>
+    <!-- eyebrows and eyes -->
+    <path d="M82 94 L116 106 L114 115 L82 104 Z" fill="#0D0610"/>
+    <path d="M174 94 L140 106 L142 115 L174 104 Z" fill="#0D0610"/>
+    <circle cx="101" cy="120" r="8.5" fill="#0D0610"/>
+    <circle cx="155" cy="120" r="8.5" fill="#0D0610"/>
+    <!-- grin with fangs -->
+    <path d="M96 142 C112 152 144 152 160 142 C156 162 144 170 128 170 C112 170 100 162 96 142 Z" fill="#0D0610"/>
+    <path d="M106 147 L118 150 L112 164 Z" fill="#FFFFFF"/>
+    <path d="M150 147 L138 150 L144 164 Z" fill="#FFFFFF"/>
+    <path d="M128 200 L92 180 L92 222 Z M128 200 L164 180 L164 222 Z" fill="#0D0610" stroke="#0D0610" stroke-width="8" stroke-linejoin="round"/>
+    <circle cx="128" cy="201" r="11" fill="#E11D2E"/>
+  </g>
+</svg>

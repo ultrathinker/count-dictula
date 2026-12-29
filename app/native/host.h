@@ -67,6 +67,8 @@ int32_t dictula_mic_open(const uint8_t *id, size_t id_len);
 /* 16 kHz mono samples; 0 when nothing arrived within timeout_ms, -1 when the device is gone. */
 int64_t dictula_mic_read(float *out, size_t cap, uint32_t timeout_ms);
 void dictula_mic_close(void);
+/* Plays this 16 kHz recording, at its own pace, whenever the microphone would be opened. */
+void dictula_mic_pretend(const float *samples, size_t count);
 
 /* Plays 16-bit mono samples in the background. */
 void dictula_play(const int16_t *samples, size_t count, uint32_t rate);
@@ -84,6 +86,8 @@ size_t dictula_dir_app(uint8_t *out, size_t cap);
 size_t dictula_dir_settings(uint8_t *out, size_t cap);
 /* Centre-bottom of the monitor in use, in 1/96 inch units: x in the upper half, y in the lower. */
 uint64_t dictula_overlay_anchor(void);
+/* Height of the main screen without the taskbar, in 1/96 inch units. */
+uint32_t dictula_screen_height(void);
 /* Address of a function that returns monotonic seconds, for the recognizer to pace itself with. */
 uint64_t dictula_clock_function(void);
 

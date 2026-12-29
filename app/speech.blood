@@ -1,0 +1,59 @@
+/// TinyASR, the speech recognizer. `build/tinyasr/include/tinyasr.h` documents each call.
+namespace dictula
+
+@repr(transparent) @derive(Copy)
+pub struct Models { priv raw: u64 }
+
+@repr(transparent) @derive(Copy)
+pub struct Session { priv raw: u64 }
+
+pub shareable extern service Speech {
+    fn load(asr: std.ffi.CStr, vad: std.ffi.CStr, mut err: [u8]) -> Option<Models> = "tinyasr_load_file"
+    fn set_threads(m: Models, threads: u32) -> () = "tinyasr_set_threads"
+    fn open(m: Models, lang: std.ffi.CStr, clock: u64, beam: u32, low_cpu: i32, mut err: [u8]) -> Option<Session> = "tinyasr_session_new"
+    fn push(s: Session, pcm: [f32]) -> Option<std.ffi.CStr> = "tinyasr_session_push"
+    fn finish(s: Session) -> Option<std.ffi.CStr> = "tinyasr_session_finish"
+    fn set_context(s: Session, title: Option<std.ffi.CStr>, about: Option<std.ffi.CStr>, caption: Option<std.ffi.CStr>, score: f32) -> () = "tinyasr_session_set_context"
+    fn close(s: Session) -> () = "tinyasr_session_free"
+}
+
+/// Loads the speech model that ships next to the program, or says why it could not.
+pub fn load_models(dir: str) -> Result<Models, str> needs { Speech } {
+    let err: [u8; 256] = [0; 256]
+    provide { std.mem.Arena } {
+        let asr = std.ffi.CStr.from_str("${dir}models\\en-ru-uk.tzf") catch { std.Malformed { .. } => return .Err("bad path") }
+        let vad = std.ffi.CStr.from_str("${dir}models\\silero_vad.onnx") catch { std.Malformed { .. } => return .Err("bad path") }
+        match Speech.load(asr, vad, mut err) {
+            .Some(models) => {
+                Speech.set_threads(models, 4)
+                .Ok(models)
+            }
+            .None => {
+                let len: u64 = 0
+                while len < err.len() && err[len] != 0 { len += 1 }
+                .Err(text_of(err, len))
+            }
+        }
+    }
+}
+
+/// Starts recognizing in `settings`' language, listening for the user's own words.
+pub fn open_session(models: Models, settings: dictula.core.Settings) -> Option<Session> needs { Host, Speech } {
+    let err: [u8; 256] = [0; 256]
+    provide { std.mem.Arena } {
+        let lang = std.ffi.CStr.from_str(settings.language.code()) catch { std.Malformed { .. } => return .None }
+        let .Some(session) = Speech.open(models, lang, Host.clock_function(), 0, 0, mut err) else { return .None }
+        let words = settings.word_list()
+        if !words.is_empty() {
+            let list = std.ffi.CStr.from_str(std.text.join(words, ", ")) catch { std.Malformed { .. } => return .Some(session) }
+            Speech.set_context(session, .Some(list), .None, .None, 0.0)
+        }
+        .Some(session)
+    }
+}
+
+/// The events of one recognizer call, as text.
+fn events(json: Option<std.ffi.CStr>) -> str {
+    let .Some(text) = json else { return "" }
+    text.to_str() ?? ""
+}

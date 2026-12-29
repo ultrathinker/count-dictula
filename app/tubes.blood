@@ -1,0 +1,172 @@
+/// The look of the settings window: the Count, and glass tubes with his blood in them.
+namespace dictula
+
+pub const TUBE_X: f32 = 31.0
+pub const TUBE_W: f32 = 74.0
+const GLASS: f32 = 20.0
+const INSIDE: f32 = 15.5
+
+fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+fn at(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x, y } }
+
+pub fn ink() -> ui.Color { rgb(0xF6ECEF) }
+pub fn muted() -> ui.Color { rgb(0xBC9FAC) }
+
+/// A line with round ends.
+fn rod(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, width: f32, ink: ui.Color) {
+    c.line(a, b, ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND })
+}
+
+/// The shortest line with round ends is a disc.
+fn disc(mut c: ui.canvas.Ctx, x: f32, y: f32, radius: f32, ink: ui.Color) {
+    rod(mut c, at(x - 0.05, y), at(x + 0.05, y), radius * 2.0, ink)
+}
+
+/// Bubbles rising from `a` to `b`, `count` of them. A bubble is a very short piece of a line that
+/// slides along it, so the window animates without being drawn again. Where it is depends on the
+/// time and its pace alone, so every bubble needs a pace of its own, or they would travel in a clump.
+fn bubbles(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, count: u64, room: f32, flowing: bool, seed: u64) {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let length = std.f32.sqrt(dx * dx + dy * dy)
+    if length < 4.0 { return }
+    for i in 0..count {
+        let n = seed * 17 + i * 61
+        let size = 2.6 + (n % 5).to_f32() * 0.85
+        // Off the middle, but inside the glass.
+        let off = ((n * 5 % 9).to_f32() / 4.0 - 1.0) * (room - size) * 0.5
+        let ox = -dy / length * off
+        let oy = dx / length * off
+        let start = (n % 100).to_f32() / 100.0
+        let period = ((2600.0 + length * 11.0) * (0.7 + (n % 97).to_f32() / 97.0)).to_u64() * 1_000_000
+        c.line(at(a.x + ox, a.y + oy), at(b.x + ox, b.y + oy), ui.canvas.StrokeStyle {
+            width: size, ink: rgb(0xFFB3BE).with_alpha(0.9), s0: start, s1: start + 0.2 / length, caps: ui.CAP_ROUND
+            drift: if flowing { .Slide { period_ns: period } } else { .Still }
+        })
+    }
+}
+
+/// The tube down the left side, from the Count to the last section, with a branch into each at
+/// the heights in `mouths`. Its blood stands still while the window is not in use.
+pub fn plumbing(mut v: ui.View<Msg>, top: f32, height: f32, mouths: [f32], flowing: bool) {
+    let bottom = mouths[mouths.len() - 1]
+    v.canvas("plumbing", ui.Size.new(TUBE_W, height)) { mut c, _ =>
+        let glass = rgb(0x5A2A40)
+        let blood = rgb(0xCB1228)
+        rod(mut c, at(TUBE_X, top), at(TUBE_X, bottom), GLASS, glass)
+        for y in mouths { c.line(at(TUBE_X, y), at(TUBE_W - 3.0, y), ui.canvas.StrokeStyle { width: GLASS, ink: glass }) }
+        rod(mut c, at(TUBE_X, top), at(TUBE_X, bottom), INSIDE, blood)
+        for y in mouths { c.line(at(TUBE_X, y), at(TUBE_W - 3.0, y), ui.canvas.StrokeStyle { width: INSIDE, ink: blood }) }
+        // Heartbeats, running down from the Count.
+        if flowing {
+            for i in 0..8u64 {
+                // Thin layers, each shorter than the last, make a dark patch with soft ends.
+                let inset = i.to_f32() * 9.0
+                let s = at(TUBE_X, top - 90.0 + inset)
+                let e = at(TUBE_X, bottom + 90.0 - inset)
+                let part = (110.0 - inset * 2.0 * 0.7) / (e.y - s.y)
+                c.set_clip(ui.Rect { x: 0.0, y: top, w: TUBE_W, h: bottom - top })
+                c.line(s, e, ui.canvas.StrokeStyle { width: INSIDE, ink: rgb(0x6A0412).with_alpha(0.13), s0: 0.0, s1: part, drift: .Slide { period_ns: 4_600_000_000 } })
+                c.clear_clip()
+            }
+        }
+        bubbles(mut c, at(TUBE_X, bottom), at(TUBE_X, top), 16, INSIDE, flowing, 1)
+        for i in 0..mouths.len() {
+            bubbles(mut c, at(TUBE_W - 8.0, mouths[i]), at(TUBE_X, mouths[i]), 3, INSIDE, flowing, i + 5)
+        }
+        // Light on the glass, and a collar where each branch enters its section.
+        let shine = rgb(0xFFFFFF).with_alpha(0.3)
+        rod(mut c, at(TUBE_X - 5.0, top + 4.0), at(TUBE_X - 5.0, bottom), 1.8, shine)
+        for y in mouths {
+            rod(mut c, at(TUBE_X + 13.0, y - 5.0), at(TUBE_W - 8.0, y - 5.0), 1.8, shine)
+            rod(mut c, at(TUBE_W - 3.0, y - 11.0), at(TUBE_W - 3.0, y + 11.0), 6.0, rgb(0x8A5870))
+        }
+    }
+}
+
+/// The Count, `size` points square: the program's icon, drawn.
+pub fn portrait(mut v: ui.View<Msg>, size: f32) {
+    let tile = v.style(ui.Style { radius: size * 0.21, corners: .Squircle, bg: .Some(rgb(0x5B1030)), clip_children: true })
+    v.col("portrait", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, style: tile }) { mut v =>
+        v.canvas("count", ui.Size.new(size, size)) { mut c, _ =>
+            let k = size / 256.0
+            let night = rgb(0x0D0610)
+            let pale = rgb(0xF6ECEF)
+            let red = rgb(0xE11D2E)
+            disc(mut c, 128.0 * k, 112.0 * k, 96.0 * k, rgb(0x7A1B3F))
+            // The cape, with its lining.
+            rod(mut c, at(24.0 * k, 130.0 * k), at(70.0 * k, 262.0 * k), 56.0 * k, night)
+            rod(mut c, at(232.0 * k, 130.0 * k), at(186.0 * k, 262.0 * k), 56.0 * k, night)
+            rod(mut c, at(50.0 * k, 146.0 * k), at(100.0 * k, 262.0 * k), 34.0 * k, red)
+            rod(mut c, at(206.0 * k, 146.0 * k), at(156.0 * k, 262.0 * k), 34.0 * k, red)
+            rod(mut c, at(128.0 * k, 190.0 * k), at(128.0 * k, 262.0 * k), 44.0 * k, pale)
+            // Ears, hair, and a face that leaves a widow's peak in it.
+            rod(mut c, at(50.0 * k, 88.0 * k), at(74.0 * k, 112.0 * k), 13.0 * k, pale)
+            rod(mut c, at(206.0 * k, 88.0 * k), at(182.0 * k, 112.0 * k), 13.0 * k, pale)
+            disc(mut c, 128.0 * k, 90.0 * k, 70.0 * k, night)
+            disc(mut c, 98.0 * k, 104.0 * k, 34.0 * k, pale)
+            disc(mut c, 158.0 * k, 104.0 * k, 34.0 * k, pale)
+            disc(mut c, 128.0 * k, 134.0 * k, 50.0 * k, pale)
+            // Brows, eyes, a grin and two fangs.
+            rod(mut c, at(84.0 * k, 97.0 * k), at(112.0 * k, 107.0 * k), 10.0 * k, night)
+            rod(mut c, at(172.0 * k, 97.0 * k), at(144.0 * k, 107.0 * k), 10.0 * k, night)
+            disc(mut c, 101.0 * k, 121.0 * k, 9.0 * k, night)
+            disc(mut c, 155.0 * k, 121.0 * k, 9.0 * k, night)
+            c.quad_bezier(at(98.0 * k, 148.0 * k), at(128.0 * k, 172.0 * k), at(158.0 * k, 148.0 * k), ui.canvas.StrokeStyle { width: 12.0 * k, ink: night, caps: ui.CAP_ROUND })
+            rod(mut c, at(111.0 * k, 158.0 * k), at(112.0 * k, 169.0 * k), 7.0 * k, rgb(0xFFFFFF))
+            rod(mut c, at(145.0 * k, 158.0 * k), at(144.0 * k, 169.0 * k), 7.0 * k, rgb(0xFFFFFF))
+            // The bow tie.
+            for side in [-1.0f32, 1.0] {
+                rod(mut c, at(128.0 * k, 204.0 * k), at((128.0 + side * 32.0) * k, 192.0 * k), 15.0 * k, night)
+                rod(mut c, at(128.0 * k, 204.0 * k), at((128.0 + side * 32.0) * k, 216.0 * k), 15.0 * k, night)
+                rod(mut c, at((128.0 + side * 32.0) * k, 192.0 * k), at((128.0 + side * 32.0) * k, 216.0 * k), 15.0 * k, night)
+            }
+            disc(mut c, 128.0 * k, 204.0 * k, 11.0 * k, red)
+        }
+    }
+}
+
+/// A slider that is a test tube: the louder, the fuller. `percent` is 0 to 100.
+pub fn blood_slider(mut v: ui.View<Msg>, key: str, label: str, percent: u32, width: f32, flowing: bool, change: |u32| -> Msg) {
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 26.0 } }) { mut v =>
+        let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.button_box("grip", "", .Fill, .Fill, clear, change(std.num.min(percent + 5, 100)))
+        v.describe_label(label)
+        v.describe_u64(0, percent.to_u64())
+        v.on_drag { ev =>
+            if ev.kind is .Cancel { return .None }
+            let r = std.num.clamp((ev.x - ev.rect.x - 9.0) / (ev.rect.w - 18.0), 0.0, 1.0)
+            let next = std.f32.round(r * 100.0).to_u32()
+            if next == percent { .None } else { .Some(change(next)) }
+        }
+        let less = change(if percent > 5 { percent - 5 } else { 0 })
+        let more = change(std.num.min(percent + 5, 100))
+        v.on_key(.Left, ui.Mods {}, less.clone())
+        v.on_key(.Down, ui.Mods {}, move less)
+        v.on_key(.Right, ui.Mods {}, more.clone())
+        v.on_key(.Up, ui.Mods {}, move more)
+        v.canvas("glass", ui.Size.new(width, 26.0)) { mut c, _ =>
+            let y: f32 = 13.0
+            let full = 11.0 + (width - 22.0) * percent.to_f32() / 100.0
+            rod(mut c, at(11.0, y), at(width - 11.0, y), GLASS, rgb(0x5A2A40))
+            rod(mut c, at(11.0, y), at(width - 11.0, y), INSIDE, rgb(0x1A0A12))
+            if percent > 0 {
+                rod(mut c, at(11.0, y), at(full, y), INSIDE, rgb(0xCB1228))
+                bubbles(mut c, at(11.0, y), at(full, y), 5, INSIDE, flowing, 3)
+            }
+            rod(mut c, at(14.0, y - 5.0), at(width - 14.0, y - 5.0), 1.8, rgb(0xFFFFFF).with_alpha(0.3))
+        }
+    }
+}
+
+/// How loud the voice was lately, as blood jumping in a row of vials.
+pub fn vials(mut v: ui.View<Msg>, levels: [f32]) {
+    let n = levels.len()
+    v.canvas("vials", ui.Size.new(n.to_f32() * 7.0, 40.0)) { mut c, _ =>
+        for i in 0..n {
+            let x = i.to_f32() * 7.0 + 3.5
+            let half = 1.0 + levels[i] * 15.0
+            rod(mut c, at(x, 20.0 - half), at(x, 20.0 + half), 4.4, ui.Color.mix_srgb(rgb(0x9E0B1E), rgb(0xFF3B4D), levels[i]))
+        }
+    }
+}

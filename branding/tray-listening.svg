@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- For 16 to 32 px: the same count with fewer, bolder shapes. -->
+  <defs><clipPath id="tile"><rect x="4" y="4" width="248" height="248" rx="56"/></clipPath></defs>
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="#FF2A3C"/>
+  <g clip-path="url(#tile)">
+    <path d="M4 104 L128 190 L252 104 L252 256 L4 256 Z" fill="#8E0F1F"/>
+    <path d="M50 100 C50 44 86 24 128 24 C170 24 206 44 206 100 C206 160 172 206 128 206 C84 206 50 160 50 100 Z" fill="#FFF6F8"/>
+    <path d="M36 122 C24 40 74 8 128 8 C182 8 232 40 220 122 C210 92 194 74 176 70 C152 66 138 82 128 112 C118 82 104 66 80 70 C62 74 46 92 36 122 Z" fill="#0D0610"/>
+    <circle cx="92" cy="122" r="19" fill="#E11D2E"/>
+    <circle cx="164" cy="122" r="19" fill="#E11D2E"/>
+    <path d="M78 156 C100 172 156 172 178 156 C172 190 152 198 128 198 C104 198 84 190 78 156 Z" fill="#0D0610"/>
+    <path d="M90 162 L116 167 L103 194 Z M166 162 L140 167 L153 194 Z" fill="#FFFFFF"/>
+  </g>
+</svg>

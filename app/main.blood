@@ -1,0 +1,295 @@
+/// Count Dictula lives in the tray. Its settings open from there; a small overlay shows what it hears.
+namespace dictula
+
+@derive(Copy, Eq, Show)
+pub enum Win { Settings, Overlay }
+
+/// The drop-down list that is open.
+@derive(Copy, Eq, Show)
+pub enum Menu { None, Hold, Mouse, Mic }
+
+pub enum Msg {
+    CloseSettings
+    Focus { on: bool }
+    Record
+    Open { menu: Menu }
+    Hold { index: u64 }
+    Mouse { index: u64 }
+    Mic { index: u64 }
+    Language { index: u64 }
+    Paste
+    Keep
+    Live
+    Words { text: str }
+    Volume { percent: u32 }
+    Autostart
+}
+
+pub struct State {
+    settings: dictula.core.Settings
+    settings_open: bool = false
+    focused: bool = false
+    menu: Menu = .None
+    /// Waiting for the keys of a new shortcut.
+    recording: bool = false
+    /// The shortcut as text.
+    shortcut: str = ""
+    /// The first is whatever Windows uses by default.
+    mics: Vec<Mic> = []
+    mic_names: Vec<str> = []
+    mic_at: Option<u64> = .Some(0)
+    autostart: bool = false
+    phase: Phase = .Loading
+    text: str = ""
+    levels: Vec<f32> = []
+    notice: str = ""
+    notice_id: u64 = 0
+    /// The overlay shows `notice` until then; 0 when there is none.
+    notice_until_ms: u64 = 0
+    /// The settings window is as tall as its contents, or as the screen allows.
+    window_h: f32 = SETTINGS_H
+    overlay_x: f32 = 0.0
+    overlay_y: f32 = 0.0
+}
+
+const LEVELS: u64 = 14
+const NOTICE_MS: u64 = 3500
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    if s.settings_open {
+        sh.window(.Settings, "Count Dictula", SETTINGS_W, s.window_h)
+        sh.on_close(.CloseSettings)
+        sh.on_change { w => .Focus { on: w.focused } }
+    }
+    let show = s.notice_until_ms > 0 || (s.settings.live && (s.phase is .Listening | .Writing))
+    if show {
+        sh.window_with(.Overlay, "Count Dictula is listening", ui.app.WindowSpec {
+            kind: .OverlayHud {
+                size: ui.Size.new(OVERLAY_W, OVERLAY_H)
+                origin: .Some(ui.app.Point { x: s.overlay_x, y: s.overlay_y })
+                ignores_mouse: true
+            }
+        })
+    }
+}
+
+fn draw(w: Win, s: State, mut v: ui.View<Msg>) {
+    match w {
+        .Settings => draw_settings(s, mut v)
+        .Overlay => draw_overlay(s, mut v)
+    }
+}
+
+fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    let was = s.menu
+    s.menu = .None
+    match move msg {
+        .CloseSettings => { s.settings_open = false; s.recording = false }
+        .Focus { on } => { s.focused = on; s.menu = was; if !on { s.recording = false } }
+        .Record => s.recording = !s.recording
+        .Open { menu } => if was != menu { s.menu = menu }
+        .Hold { index } => s.settings.hold = [dictula.core.HoldKey.Off, .RightCtrl, .RightAlt, .CapsLock, .Menu][index]
+        .Mouse { index } => s.settings.mouse = [dictula.core.MouseButton.Off, .Back, .Forward, .Middle][index]
+        .Mic { index } => { s.settings.microphone = s.mics[index].id.clone(); s.mic_at = .Some(index) }
+        .Language { index } => s.settings.language = [dictula.core.Language.English, .Russian, .Ukrainian][index]
+        .Paste => s.settings.paste = !s.settings.paste
+        .Keep => s.settings.keep = !s.settings.keep
+        .Live => s.settings.live = !s.settings.live
+        .Words { text } => s.settings.words = move text
+        .Volume { percent } => s.settings.volume = percent
+        .Autostart => s.autostart = !s.autostart
+    }
+}
+
+/// Shows the settings window with an up-to-date list of microphones.
+fn open_settings(mut s: State) needs { Host } {
+    s.settings_open = true
+    s.mics = [Mic { id: "", name: "Same as Windows" }]
+    for m in microphones() { s.mics.push(m.clone()) }
+    s.mic_names = []
+    s.mic_at = .None
+    for i in 0..s.mics.len() {
+        s.mic_names.push(s.mics[i].name.clone())
+        if s.mics[i].id == s.settings.microphone { s.mic_at = .Some(i) }
+    }
+    s.autostart = Host.autostart_get() != 0
+    s.window_h = std.num.min(SETTINGS_H, Host.screen_height().to_f32() - 48.0)
+    s.shortcut = shortcut_name(s.settings.shortcut)
+}
+
+/// What the program asked the system for last, to notice when it wants something else.
+struct Applied {
+    settings: dictula.core.Settings
+    recording: bool = false
+    autostart: bool = false
+    volume_changed_ms: u64 = 0
+}
+
+/// Carries out what the user changed in the window.
+fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<Board>>, file: str) needs { Host, std.sys.Fs } {
+    if s.recording != done.recording {
+        done.recording = s.recording
+        Host.shortcut_record(if s.recording { 1 } else { 0 })
+    }
+    if s.settings_open && s.autostart != done.autostart {
+        if Host.autostart_set(if s.autostart { 1 } else { 0 }) != 0 { s.autostart = done.autostart }
+        done.autostart = s.autostart
+    }
+    if s.settings != done.settings {
+        // Let the user hear the new volume, once the slider has settled.
+        if s.settings.volume != done.settings.volume { done.volume_changed_ms = now_ms() }
+        done.settings = s.settings.clone()
+        board.with_mutex { mut b => { b.settings = s.settings.clone(); b.settings_id += 1 } }
+        Host.event_wake()
+        std.sys.Fs.write_atomic(file, s.settings.to_text()) catch { std.sys.IoError { .. } => {
+            s.notice = "The settings could not be saved"
+            s.notice_until_ms = now_ms() + NOTICE_MS
+        } }
+    }
+    if done.volume_changed_ms > 0 && now_ms() > done.volume_changed_ms + 300 {
+        done.volume_changed_ms = 0
+        Host.play(dictula.core.Cue.Start.samples(s.settings.volume), dictula.core.RATE)
+    }
+}
+
+/// Copies the listening thread's news into the windows' state.
+fn refresh(mut s: State, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { Host } {
+    let was = s.phase
+    let level: f32 = 0.0
+    let news = false
+    board.with_mutex { mut b =>
+        s.phase = b.phase
+        if s.text != b.text { s.text = b.text.clone() }
+        level = b.level
+        if b.notice_id != s.notice_id {
+            s.notice_id = b.notice_id
+            s.notice = b.notice.clone()
+            news = true
+        }
+    }
+    if news { s.notice_until_ms = now_ms() + NOTICE_MS }
+    if s.notice_until_ms > 0 && (now_ms() > s.notice_until_ms || s.phase == .Listening) { s.notice_until_ms = 0 }
+    if s.phase != was || news {
+        let at = Host.overlay_anchor()
+        s.overlay_x = (at >> 32).to_u32().to_i32().to_f32() - OVERLAY_W * 0.5
+        s.overlay_y = (at & 0xFFFFFFFF).to_u32().to_i32().to_f32() - OVERLAY_H - 28.0
+        s.levels = Vec.filled<f32>(LEVELS, 0.0)
+    }
+    if s.phase == .Listening && s.levels.len() == LEVELS {
+        for i in 1..LEVELS { s.levels[i - 1] = s.levels[i] }
+        s.levels[LEVELS - 1] = level
+    }
+}
+
+fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: str) needs { Host, std.sys.Fs, ui.WindowHost } {
+    let done = Applied { settings: s.settings.clone() }
+    let r = ui.app.Runner.open<Win, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    while r.next(mut s, shell, draw, on) {
+        loop {
+            match Host.ui_event() {
+                0 => break
+                1 => { open_settings(mut s); done.autostart = s.autostart }
+                2 => r.request_quit()
+                3 => {
+                    let keys = Host.shortcut_recorded()
+                    if s.recording && keys != 0 { s.settings.shortcut = keys; s.shortcut = shortcut_name(keys) }
+                    s.recording = false
+                }
+                _ => {}
+            }
+        }
+        if r.find_slot(.Settings) is .Some(slot) {
+            // Blood flows as well at 30 frames a second as at 240, for less work.
+            if r.take_slot(slot) is .Some(window) {
+                window.session.scene.set_frame_rate(.Low)
+                r.restore_slot(slot, move window)
+            }
+        }
+        refresh(mut s, board)
+        apply(mut s, mut done, board, file)
+        // Asleep until something happens, except while a notice or a new volume waits for its time.
+        r.set_idle_wait_ms(if s.notice_until_ms > 0 || done.volume_changed_ms > 0 { 100 } else { 60_000 })
+        r.invalidate_all()
+    }
+}
+
+/// Reads a 16 kHz mono 16-bit WAV file, or says what is wrong with it.
+fn recording_from(path: str) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Stdio } {
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => {
+        std.sys.Stdio.eprintln("cannot read $path")
+        return .None
+    } }
+    let pcm = dictula.core.read_wav(bytes)
+    if pcm.is_none() { std.sys.Stdio.eprintln("not a 16 kHz mono 16-bit WAV file") }
+    pcm
+}
+
+/// `count-dictula --transcribe FILE.wav [en|ru|uk]` prints the words in a recording.
+fn transcribe(dir: str, args: [str]) -> u8 needs { Host, Speech, std.sys.Fs, std.sys.Stdio } {
+    let .Some(pcm) = recording_from(args[1]) else { return 1 }
+    let models = match load_models(dir) {
+        .Ok(m) => m
+        .Err(why) => { std.sys.Stdio.eprintln(why); return 1 }
+    }
+    let settings = dictula.core.Settings {}
+    if args.len() > 2 {
+        settings.language = if args[2] == "ru" { .Russian } else if args[2] == "uk" { .Ukrainian } else { .English }
+    }
+    let .Some(session) = open_session(models, settings) else { return 1 }
+    defer Speech.close(session)
+    let heard = dictula.core.Transcript {}
+    let started = std.perf.now_ns()
+    let at: u64 = 0
+    while at < pcm.len() {
+        let end = std.num.min(at + 1600, pcm.len())
+        heard.hear(events(Speech.push(session, pcm.view_of()[at..end])))
+        at = end
+    }
+    heard.hear(events(Speech.finish(session)))
+    std.sys.Stdio.write_out("${heard.text()}\n") ?? ()
+    std.sys.Stdio.eprintln("${pcm.len() / 16} ms of sound in ${(std.perf.now_ns() - started) / 1_000_000} ms")
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, Host, Speech, ui.WindowHost } {
+        let buf: [u8; 1024] = [0; 1024]
+        let len = Host.dir_app(mut buf)
+        let dir = text_of(buf, len)
+        let args = std.os.args()
+        if args.len() > 1 && args[0] == "--transcribe" { return transcribe(dir, args) }
+        // `--microphone FILE.wav` hears a recording instead of the microphone, to try the program out.
+        if args.len() > 1 && args[0] == "--microphone" {
+            let .Some(pcm) = recording_from(args[1]) else { return 1 }
+            Host.mic_pretend(pcm)
+        }
+        match Host.start() {
+            0 => {}
+            1 => return 0
+            _ => return 1
+        }
+        let folder: [u8; 1024] = [0; 1024]
+        let folder_len = Host.dir_settings(mut folder)
+        let file = "${text_of(folder, folder_len)}settings.json"
+        let saved = std.sys.Fs.read_text(file) ?? ""
+        let state = State { settings: dictula.core.Settings.parse(saved) }
+        if saved.is_empty() || !(args.len() > 0 && args[0] == "--tray") { open_settings(mut state) }
+        let board = std.sync.Shared.new_mutex(Board { settings: state.settings.clone() })
+        scope {
+            let task = fork {
+                let shared = board.share()
+                listen(shared, dir)
+                shared.release_mutex()
+            }
+            windows(board, move state, file)
+            board.with_mutex { mut b => b.quit = true }
+            Host.event_wake()
+            task.join_ok()
+        }
+        board.release_mutex()
+        Host.stop()
+    }
+    0
+}

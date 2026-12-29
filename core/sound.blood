@@ -1,0 +1,46 @@
+/// The sounds of starting and stopping: drops of something falling into a goblet.
+namespace dictula.core
+
+pub const RATE: u32 = 44100
+
+@derive(Copy, Eq, Show)
+pub enum Cue { Start, Stop, Nothing }
+
+/// Adds a drop at `at_s`: a short tone that slides from `from_hz` to `to_hz` as the bubble closes.
+fn drop_into(mut out: Vec<i16>, at_s: f32, from_hz: f32, to_hz: f32, gain: f32) {
+    let rate = RATE.to_f32()
+    let first = (at_s * rate).to_u64()
+    let phase: f32 = 0.0
+    for i in 0..(0.16 * rate).to_u64() {
+        if first + i >= out.len() { return }
+        let t = i.to_f32() / rate
+        let slide = 1.0 - std.f32.exp(-t * 45.0)
+        phase += (from_hz + (to_hz - from_hz) * slide) / rate
+        // Fades in over 2 ms: a sudden edge would click.
+        let envelope = std.num.min(t * 500.0, 1.0) * std.f32.exp(-t * 28.0)
+        let sample = std.f32.sin(phase * std.f32.TAU) * envelope * gain * 32767.0
+        let sum = out[first + i].to_f32() + sample
+        out[first + i] = std.num.clamp(sum, -32767.0, 32767.0).to_i16()
+    }
+}
+
+/// 16-bit mono samples at `RATE`. `volume` is 0 to 100; at 0 there is nothing to play.
+pub fn Cue.samples(cue: Cue, volume: u32) -> Vec<i16> {
+    if volume == 0 { return [] }
+    // Loudness is heard on a curve, so half the slider should sound half as loud.
+    let v = std.num.min(volume, 100).to_f32() / 100.0
+    let gain = v * v * 0.8
+    let out = Vec.filled<i16>((0.3 * RATE.to_f32()).to_u64(), 0)
+    match cue {
+        .Start => {
+            drop_into(mut out, 0.0, 420.0, 900.0, gain * 0.7)
+            drop_into(mut out, 0.09, 620.0, 1350.0, gain)
+        }
+        .Stop => {
+            drop_into(mut out, 0.0, 620.0, 1250.0, gain)
+            drop_into(mut out, 0.1, 340.0, 640.0, gain * 0.8)
+        }
+        .Nothing => drop_into(mut out, 0.0, 260.0, 190.0, gain)
+    }
+    out
+}

@@ -555,7 +555,7 @@ static DWORD WINAPI mic_thread(void *unused) {
 void dictula_mic_close(void) {
     if (g_mic_thread) {
         InterlockedExchange(&g_mic_stop, 1);
-        SetEvent(g_mic_ready);
+        if (g_mic_ready) SetEvent(g_mic_ready);
         WaitForSingleObject(g_mic_thread, INFINITE);
         CloseHandle(g_mic_thread);
     }
@@ -571,6 +571,30 @@ void dictula_mic_close(void) {
     g_mic_ready = NULL;
 }
 
+static float *g_pretend;
+static size_t g_pretend_count;
+
+void dictula_mic_pretend(const float *samples, size_t count) {
+    g_pretend = malloc(count * sizeof *samples);
+    if (g_pretend) memcpy(g_pretend, samples, count * sizeof *samples);
+    g_pretend_count = g_pretend ? count : 0;
+}
+
+static DWORD WINAPI pretend_thread(void *unused) {
+    (void)unused;
+    ULONGLONG start = GetTickCount64();
+    size_t sent = 0;
+    while (!g_mic_stop) {
+        Sleep(20);
+        size_t due = (size_t)(GetTickCount64() - start) * 16u;
+        size_t end = due < g_pretend_count ? due : g_pretend_count;
+        if (sent < end) ring_write(g_pretend + sent, end - sent);
+        if (due > end && due > sent) ring_write(NULL, due - (sent > end ? sent : end));
+        sent = due;
+    }
+    return 0;
+}
+
 int32_t dictula_mic_open(const uint8_t *id, size_t id_len) {
     com_ready();
     dictula_mic_close();
@@ -582,6 +606,10 @@ int32_t dictula_mic_open(const uint8_t *id, size_t id_len) {
     }
     g_ring_head = g_ring_count = 0;
     g_mic_stop = g_mic_lost = 0;
+    if (g_pretend) {
+        g_mic_thread = CreateThread(NULL, 0, pretend_thread, NULL, 0, NULL);
+        return g_mic_thread ? 0 : (int32_t)E_OUTOFMEMORY;
+    }
     IMMDevice *device = NULL;
     HRESULT hr = CoCreateInstance(&DICTULA_CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &DICTULA_IID_IMMDeviceEnumerator, (void **)&g_mic_devices);
     if (SUCCEEDED(hr)) {
@@ -798,6 +826,23 @@ size_t dictula_dir_settings(uint8_t *out, size_t cap) {
     return to_utf8(path, out, cap);
 }
 
+static double monitor_scale(HMONITOR monitor) {
+    typedef HRESULT(WINAPI * GetDpi)(HMONITOR, int, UINT *, UINT *);
+    HMODULE shcore = LoadLibraryExW(L"shcore.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    GetDpi get_dpi = shcore ? (GetDpi)(void *)GetProcAddress(shcore, "GetDpiForMonitor") : NULL;
+    UINT dx = 96, dy = 96;
+    if (get_dpi) get_dpi(monitor, 0, &dx, &dy);
+    return dx >= 48 ? dx / 96.0 : 1.0;
+}
+
+uint32_t dictula_screen_height(void) {
+    POINT origin = {0, 0};
+    HMONITOR monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info = {.cbSize = sizeof info};
+    if (!GetMonitorInfoW(monitor, &info)) return 720;
+    return (uint32_t)((info.rcWork.bottom - info.rcWork.top) / monitor_scale(monitor));
+}
+
 uint64_t dictula_overlay_anchor(void) {
     POINT cursor = {0, 0};
     HWND front = GetForegroundWindow();
@@ -805,12 +850,7 @@ uint64_t dictula_overlay_anchor(void) {
     HMONITOR monitor = front ? MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info = {.cbSize = sizeof info};
     GetMonitorInfoW(monitor, &info);
-    typedef HRESULT(WINAPI * GetDpi)(HMONITOR, int, UINT *, UINT *);
-    HMODULE shcore = LoadLibraryExW(L"shcore.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    GetDpi get_dpi = shcore ? (GetDpi)(void *)GetProcAddress(shcore, "GetDpiForMonitor") : NULL;
-    UINT dx = 96, dy = 96;
-    if (get_dpi) get_dpi(monitor, 0, &dx, &dy);
-    double scale = dx >= 48 ? dx / 96.0 : 1.0;
+    double scale = monitor_scale(monitor);
     double cx = info.rcMonitor.left + ((info.rcWork.left + info.rcWork.right) / 2.0 - info.rcMonitor.left) / scale;
     double cy = info.rcMonitor.top + (info.rcWork.bottom - info.rcMonitor.top) / scale;
     return (uint64_t)(uint32_t)(int32_t)cx << 32 | (uint32_t)(int32_t)cy;

@@ -10,6 +10,12 @@ Package {
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "ui.tokens", source: .Blood }
     ]
+    windows: Windows {
+        icon: "icon.ico"
+        product: "Count Dictula"
+        description: "Count Dictula"
+        copyright: "Count Dictula contributors, MIT License"
+    }
     ffi: .Some { value: Ffi {
         symbols: ["dictula_*", "tinyasr_*"]
         windows: Link {

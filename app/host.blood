@@ -35,6 +35,8 @@ pub shareable extern service Host {
     fn dir_app(mut out: [u8]) -> u64 = "dictula_dir_app"
     fn dir_settings(mut out: [u8]) -> u64 = "dictula_dir_settings"
     fn overlay_anchor() -> u64 = "dictula_overlay_anchor"
+    fn screen_height() -> u32 = "dictula_screen_height"
+    fn mic_pretend(samples: [f32]) -> () = "dictula_mic_pretend"
     fn clock_function() -> u64 = "dictula_clock_function"
 }
 
@@ -50,8 +52,10 @@ pub fn microphones() -> Vec<Mic> needs { Host } {
     let mics: Vec<Mic> = []
     let buf: [u8; 512] = [0; 512]
     for i in 0..Host.mic_refresh().to_u64() {
-        let id = text_of(buf, Host.mic_id(i.to_u32(), mut buf))
-        let name = text_of(buf, Host.mic_name(i.to_u32(), mut buf))
+        let id_len = Host.mic_id(i.to_u32(), mut buf)
+        let id = text_of(buf, id_len)
+        let name_len = Host.mic_name(i.to_u32(), mut buf)
+        let name = text_of(buf, name_len)
         if !id.is_empty() { mics.push(Mic { id, name }) }
     }
     mics

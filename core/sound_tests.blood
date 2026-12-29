@@ -1,0 +1,22 @@
+namespace dictula.core
+
+fn peak(samples: [i16]) -> i32 {
+    let top: i32 = 0
+    for s in samples { top = std.num.max(top, std.num.max(s.to_i32(), -s.to_i32())) }
+    top
+}
+
+test "louder settings are louder, and zero is silent" {
+    assert Cue.Start.samples(0).is_empty()
+    let quiet = peak(Cue.Start.samples(20))
+    let loud = peak(Cue.Start.samples(100))
+    assert quiet > 100 && loud > quiet * 10 && loud < 32767
+}
+
+test "sounds begin and end without a click" {
+    for cue in [Cue.Start, Cue.Stop, Cue.Nothing] {
+        let s = cue.samples(100)
+        // 1% of full scale: a jump that small from or to silence cannot be heard.
+        assert peak(s[0..4]) < 328 && peak(s[s.len() - 200..s.len()]) < 328
+    }
+}
