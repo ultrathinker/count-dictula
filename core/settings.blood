@@ -60,6 +60,8 @@ pub fn Settings.parse(text: str, mac: bool = false) -> Settings {
     let s = std.json.decode<Settings>(text) ?? Settings.fresh(mac)
     if s.volume > 100 { s.volume = 100 }
     if s.shortcut == 0 { s.shortcut = Settings.fresh(mac).shortcut }
+    // Settings brought from Windows: a Mac cannot tell how long Caps Lock is held.
+    if mac && s.hold == .CapsLock { s.hold = Settings.fresh(mac).hold }
     // The first versions wrote the name instead of the code.
     for l in LANGUAGES { if s.language == l.label { s.language = l.code.clone() } }
     let known: Vec<str> = []

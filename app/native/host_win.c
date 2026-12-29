@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include <wtsapi32.h>
 
 static const GUID DICTULA_CLSID_MMDeviceEnumerator = {0xBCDE0395, 0xE52F, 0x467C, {0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E}};
 static const GUID DICTULA_IID_IMMDeviceEnumerator = {0xA95664D2, 0x9614, 0x4F35, {0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}};
@@ -30,7 +31,7 @@ static const PROPERTYKEY DICTULA_PKEY_FriendlyName = {{0xA45C254E, 0xDF1C, 0x4EF
 #define HOST_CLASS L"CountDictulaHost"
 #define RUN_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 
-enum { WM_TRAY = WM_APP + 1, WM_TRAY_STATE = WM_APP + 2, WM_SHOW_SETTINGS = WM_APP + 3, WM_MOUSE_HOOK = WM_APP + 4 };
+enum { WM_TRAY = WM_APP + 1, WM_TRAY_STATE = WM_APP + 2, WM_SHOW_SETTINGS = WM_APP + 3, WM_MOUSE_HOOK = WM_APP + 4, WM_LET_GO = WM_APP + 5, WM_HOOKS = WM_APP + 6 };
 enum { MENU_TOGGLE = 1, MENU_SETTINGS = 2, MENU_QUIT = 3 };
 
 /* Marks the keys we send ourselves, so the keyboard hook leaves them alone. */
@@ -47,8 +48,8 @@ typedef struct {
 
 static Queue g_events, g_ui_events;
 static HANDLE g_event_ready;
-static DWORD g_ui_thread, g_host_thread;
-static HANDLE g_host_handle, g_single;
+static DWORD g_ui_thread, g_keys_thread;
+static HANDLE g_host_handle, g_keys_handle, g_single;
 static HWND g_host_window;
 static volatile LONG g_tray_state;
 
@@ -132,6 +133,7 @@ static wchar_t *to_wide(const uint8_t *text, size_t len) {
 
 static volatile LONG g_shortcut, g_hold_key, g_recording, g_recorded, g_cancel_on;
 static bool g_shortcut_down, g_escape_down, g_return_down, g_hold_down, g_hold_sent;
+static DWORD g_recorded_key; /* ended the recording of a shortcut, and is still down */
 static HHOOK g_hook, g_mouse_hook;
 static volatile LONG g_mouse_button, g_enter_button;
 static LONG g_enter_held; /* the button that went down for it, whatever is chosen when it comes up */
@@ -158,6 +160,11 @@ static bool is_modifier(DWORD vk) {
         default:
             return false;
     }
+}
+
+/* The modifiers that are down because this key is. Many layouts press Ctrl together with the right Alt. */
+static uint32_t modifiers_of(DWORD vk) {
+    return vk == VK_RCONTROL ? DICTULA_MOD_CTRL : vk == VK_RMENU ? DICTULA_MOD_ALT | DICTULA_MOD_CTRL : 0;
 }
 
 /* Keys that type something need a modifier, or the shortcut would eat ordinary typing. */
@@ -198,14 +205,19 @@ static LRESULT CALLBACK on_key(int code, WPARAM wp, LPARAM lp) {
                 InterlockedExchange(&g_recorded, (LONG)(mods << 16 | (vk & 0xFFFFu)));
             }
             InterlockedExchange(&g_recording, 0);
-            g_shortcut_down = true; /* its release belongs to the recording, not to dictation */
+            g_recorded_key = vk;
             send_ui_event(DICTULA_UI_SHORTCUT);
         }
         return 1;
     }
 
-    /* Enter while listening. With Shift or Alt it means something else to most programs. */
-    if (vk == VK_RETURN && ((g_cancel_on && !(modifiers_now() & ~(uint32_t)DICTULA_MOD_CTRL)) || g_return_down)) {
+    if (vk == g_recorded_key) { /* its release belongs to the recording, not to dictation */
+        if (!down) g_recorded_key = 0;
+        return 1;
+    }
+
+    /* Enter while listening. With other modifiers than those of the hold key it means something else. */
+    if (vk == VK_RETURN && ((g_cancel_on && !(modifiers_now() & ~modifiers_of((DWORD)g_hold_key))) || g_return_down)) {
         if (down && !g_return_down) send_event(DICTULA_EV_WRITE);
         g_return_down = down;
         return 1;
@@ -215,7 +227,7 @@ static LRESULT CALLBACK on_key(int code, WPARAM wp, LPARAM lp) {
     if (hold != 0 && vk == hold) {
         if (down && !g_hold_down) {
             g_hold_down = true;
-            g_hold_sent = modifiers_now() == 0; /* the key's own state is not counted yet */
+            g_hold_sent = (modifiers_now() & ~modifiers_of(vk)) == 0;
             if (g_hold_sent) send_event(DICTULA_EV_HOLD_DOWN);
         } else if (!down && g_hold_down) {
             g_hold_down = false;
@@ -272,7 +284,7 @@ static LRESULT CALLBACK on_mouse(int code, WPARAM wp, LPARAM lp) {
     return CallNextHookEx(g_mouse_hook, code, wp, lp);
 }
 
-/* On the host thread. Watching the mouse costs a little on every movement, so only when needed. */
+/* Watching the mouse costs a little on every movement, so only when needed. */
 static void mouse_hook_update(void) {
     bool wanted = g_mouse_button || g_enter_button;
     if (wanted && !g_mouse_hook) {
@@ -283,12 +295,46 @@ static void mouse_hook_update(void) {
     }
 }
 
+/* Releases that nobody will report: the screen is being locked, or the computer goes to sleep. The
+ * microphone must not stay open there, so what was said so far is written. */
+static void let_go(void) {
+    if (g_hold_sent) send_event(DICTULA_EV_HOLD_UP);
+    if (g_cancel_on) send_event(DICTULA_EV_WRITE);
+    g_shortcut_down = g_escape_down = g_return_down = g_hold_down = g_hold_sent = g_mouse_down = false;
+    g_enter_held = 0;
+    g_recorded_key = 0;
+}
+
+/* The hooks have a thread to themselves: Windows takes them away from one that is late to answer,
+ * and says nothing. For the same reason they are set again after sleep and a locked screen. */
+static DWORD WINAPI keys_thread(void *ready) {
+    MSG msg;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    PeekMessageW(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE); /* from now on it can be sent messages */
+    g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, on_key, GetModuleHandleW(NULL), 0);
+    SetEvent((HANDLE)ready);
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        if (msg.message == WM_MOUSE_HOOK) mouse_hook_update();
+        if (msg.message == WM_LET_GO) let_go();
+        if (msg.message == WM_HOOKS) {
+            if (g_hook) UnhookWindowsHookEx(g_hook);
+            if (g_mouse_hook) UnhookWindowsHookEx(g_mouse_hook);
+            g_mouse_hook = NULL;
+            g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, on_key, GetModuleHandleW(NULL), 0);
+            mouse_hook_update();
+        }
+    }
+    if (g_hook) UnhookWindowsHookEx(g_hook);
+    if (g_mouse_hook) UnhookWindowsHookEx(g_mouse_hook);
+    return 0;
+}
+
 void dictula_keys_set(uint32_t shortcut, uint32_t hold_key, uint32_t mouse_button, uint32_t enter_button) {
     InterlockedExchange(&g_shortcut, (LONG)shortcut);
     InterlockedExchange(&g_hold_key, (LONG)hold_key);
     InterlockedExchange(&g_mouse_button, (LONG)mouse_button);
     InterlockedExchange(&g_enter_button, (LONG)enter_button);
-    if (g_host_window) PostMessageW(g_host_window, WM_MOUSE_HOOK, 0, 0);
+    PostThreadMessageW(g_keys_thread, WM_MOUSE_HOOK, 0, 0);
 }
 void dictula_shortcut_record(int32_t on) { InterlockedExchange(&g_recording, on ? 1 : 0); }
 uint32_t dictula_shortcut_recorded(void) { return (uint32_t)InterlockedExchange(&g_recorded, 0); }
@@ -390,7 +436,14 @@ static LRESULT CALLBACK host_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_TRAY_STATE: tray_show(NIM_MODIFY); return 0;
-        case WM_MOUSE_HOOK: mouse_hook_update(); return 0;
+        case WM_WTSSESSION_CHANGE:
+            if (wp == WTS_SESSION_LOCK || wp == WTS_CONSOLE_DISCONNECT || wp == WTS_REMOTE_DISCONNECT) PostThreadMessageW(g_keys_thread, WM_LET_GO, 0, 0);
+            if (wp == WTS_SESSION_UNLOCK || wp == WTS_CONSOLE_CONNECT || wp == WTS_REMOTE_CONNECT) PostThreadMessageW(g_keys_thread, WM_HOOKS, 0, 0);
+            return 0;
+        case WM_POWERBROADCAST:
+            if (wp == PBT_APMSUSPEND) PostThreadMessageW(g_keys_thread, WM_LET_GO, 0, 0);
+            if (wp == PBT_APMRESUMEAUTOMATIC) PostThreadMessageW(g_keys_thread, WM_HOOKS, 0, 0);
+            return TRUE;
         case WM_SHOW_SETTINGS: send_ui_event(DICTULA_UI_SETTINGS); return 0;
         case WM_CLOSE: DestroyWindow(window); return 0;
         case WM_QUERYENDSESSION: return TRUE;
@@ -414,7 +467,7 @@ static DWORD WINAPI host_thread(void *ready) {
     if (g_host_window) {
         /* A copy started without administrator rights must still be able to ask for the settings. */
         ChangeWindowMessageFilterEx(g_host_window, WM_SHOW_SETTINGS, MSGFLT_ALLOW, NULL);
-        g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, on_key, cls.hInstance, 0);
+        WTSRegisterSessionNotification(g_host_window, NOTIFY_FOR_THIS_SESSION);
         tray_show(NIM_ADD);
     }
     SetEvent((HANDLE)ready);
@@ -424,8 +477,6 @@ static DWORD WINAPI host_thread(void *ready) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    if (g_hook) UnhookWindowsHookEx(g_hook);
-    if (g_mouse_hook) UnhookWindowsHookEx(g_mouse_hook);
     return 0;
 }
 
@@ -434,8 +485,9 @@ int32_t dictula_host_quit_other(void) {
     /* A copy that has only just started has no window yet. */
     for (int tries = 0; !other && tries < 50; tries++) {
         HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\CountDictula.Running");
-        if (!running) return 0;
-        CloseHandle(running);
+        /* One that runs as administrator may not be touched, but it is there. */
+        if (!running && GetLastError() != ERROR_ACCESS_DENIED) return 0;
+        if (running) CloseHandle(running);
         other = FindWindowW(HOST_CLASS, APP_NAME);
         if (!other) Sleep(100);
     }
@@ -463,10 +515,12 @@ int32_t dictula_host_start(int32_t separate) {
     InitializeCriticalSection(&g_events.lock);
     InitializeCriticalSection(&g_ui_events.lock);
     g_event_ready = CreateEventW(NULL, FALSE, FALSE, NULL);
-    HANDLE ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+    HANDLE ready = CreateEventW(NULL, FALSE, FALSE, NULL);
     if (!g_event_ready || !ready) return 2;
     g_ui_thread = GetCurrentThreadId();
-    g_host_handle = CreateThread(NULL, 0, host_thread, ready, 0, &g_host_thread);
+    g_keys_handle = CreateThread(NULL, 0, keys_thread, ready, 0, &g_keys_thread);
+    if (g_keys_handle) WaitForSingleObject(ready, 5000);
+    g_host_handle = CreateThread(NULL, 0, host_thread, ready, 0, NULL);
     if (g_host_handle) WaitForSingleObject(ready, 5000);
     CloseHandle(ready);
     return g_host_window ? 0 : 2;
@@ -485,6 +539,12 @@ void dictula_host_stop(void) {
         g_host_handle = NULL;
     }
     g_host_window = NULL;
+    if (g_keys_handle) {
+        PostThreadMessageW(g_keys_thread, WM_QUIT, 0, 0);
+        WaitForSingleObject(g_keys_handle, 2000);
+        CloseHandle(g_keys_handle);
+        g_keys_handle = NULL;
+    }
 }
 
 void dictula_tray_state(uint32_t state) {
@@ -683,9 +743,11 @@ int32_t dictula_mic_open(const uint8_t *id, size_t id_len) {
         g_ring = malloc(RING * sizeof *g_ring);
         if (!g_ring || !g_mic_filled) return (int32_t)E_OUTOFMEMORY;
     }
+    EnterCriticalSection(&g_ring_lock);
     g_ring_head = g_ring_count = 0;
     g_level_head = g_level_count = g_level_fill = 0;
     g_level_sum = 0.0f;
+    LeaveCriticalSection(&g_ring_lock);
     g_mic_stop = g_mic_lost = 0;
     if (g_pretend) {
         g_mic_thread = CreateThread(NULL, 0, pretend_thread, NULL, 0, NULL);
@@ -744,16 +806,12 @@ int64_t dictula_mic_read(float *out, size_t cap, uint32_t timeout_ms) {
 
 /* ---- sounds ------------------------------------------------------------------------------- */
 
-void dictula_play(const int16_t *samples, size_t count, uint32_t rate) {
-    /* PlaySound reads the memory while it plays, so the previous sound is stopped before reuse. */
-    static uint8_t *wav;
-    PlaySoundW(NULL, NULL, 0);
-    free(wav);
-    wav = NULL;
-    if (count == 0 || count > 480000u) return;
+/* A WAV file in memory, or NULL. */
+static uint8_t *wav_of(const int16_t *samples, size_t count, uint32_t rate) {
+    if (count == 0 || count > 480000u) return NULL;
     uint32_t bytes = (uint32_t)(count * sizeof *samples);
-    wav = malloc(44u + bytes);
-    if (!wav) return;
+    uint8_t *wav = malloc(44u + bytes);
+    if (!wav) return NULL;
     uint32_t riff = 36u + bytes, sixteen = 16u, byte_rate = rate * 2u;
     uint16_t pcm = 1, mono = 1, align = 2, bits = 16;
     memcpy(wav, "RIFF", 4); memcpy(wav + 4, &riff, 4); memcpy(wav + 8, "WAVEfmt ", 8);
@@ -761,7 +819,21 @@ void dictula_play(const int16_t *samples, size_t count, uint32_t rate) {
     memcpy(wav + 24, &rate, 4); memcpy(wav + 28, &byte_rate, 4); memcpy(wav + 32, &align, 2);
     memcpy(wav + 34, &bits, 2); memcpy(wav + 36, "data", 4); memcpy(wav + 40, &bytes, 4);
     memcpy(wav + 44, samples, bytes);
-    PlaySoundW((LPCWSTR)wav, NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    return wav;
+}
+
+void dictula_play(const int16_t *samples, size_t count, uint32_t rate) {
+    /* PlaySound reads the memory while it plays, so the previous sound is stopped before it goes. Both
+     * the windows and the listening thread play sounds. */
+    static SRWLOCK lock = SRWLOCK_INIT;
+    static uint8_t *playing;
+    uint8_t *wav = wav_of(samples, count, rate);
+    AcquireSRWLockExclusive(&lock);
+    PlaySoundW(NULL, NULL, 0);
+    free(playing);
+    playing = wav;
+    if (wav) PlaySoundW((LPCWSTR)wav, NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    ReleaseSRWLockExclusive(&lock);
 }
 
 /* ---- clipboard and pasting ---------------------------------------------------------------- */
@@ -776,7 +848,7 @@ static bool clipboard_open(void) {
 
 /* What was on the clipboard: a few formats, each a block of memory. Windows makes the related ones
  * (plain text from Unicode, a bitmap from a DIB) by itself. */
-enum { SAVED_FORMATS = 32, SAVED_BYTES = 64 << 20 };
+enum { SAVED_FORMATS = 64, SAVED_BYTES = 256 << 20 };
 typedef struct {
     UINT format[SAVED_FORMATS];
     HGLOBAL data[SAVED_FORMATS];
@@ -792,7 +864,8 @@ static void clipboard_save(Saved *saved) {
         if (format >= CF_PRIVATEFIRST && format <= CF_GDIOBJLAST) continue;
         HANDLE from = GetClipboardData(format);
         size_t bytes = from ? GlobalSize(from) : 0;
-        if (bytes == 0 || (total += bytes) > SAVED_BYTES) continue;
+        if (bytes == 0 || bytes > SAVED_BYTES - total) continue;
+        total += bytes;
         const void *source = GlobalLock(from);
         HGLOBAL copy = source ? GlobalAlloc(GMEM_MOVEABLE, bytes) : NULL;
         void *target = copy ? GlobalLock(copy) : NULL;
@@ -850,14 +923,19 @@ static void send_key(INPUT *input, WORD vk, bool up) {
     input->ki.dwExtraInfo = OWN_INPUT;
 }
 
-static bool paste(void) {
-    /* The shortcut's own modifiers may still be held; released first, or Ctrl+V becomes Ctrl+Shift+V. */
+/* The shortcut's own modifiers may still be held; released first, or Ctrl+V becomes Ctrl+Shift+V. */
+static UINT release_modifiers(INPUT *keys) {
     static const WORD held[] = {VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN, VK_LCONTROL, VK_RCONTROL};
-    INPUT keys[12];
     UINT n = 0;
     for (size_t i = 0; i < sizeof held / sizeof *held; i++) {
         if (key_down(held[i])) send_key(&keys[n++], held[i], true);
     }
+    return n;
+}
+
+static bool paste(void) {
+    INPUT keys[12];
+    UINT n = release_modifiers(keys);
     send_key(&keys[n++], VK_CONTROL, false);
     send_key(&keys[n++], 'V', false);
     send_key(&keys[n++], 'V', true);
@@ -874,31 +952,32 @@ int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32
         return 2;
     }
     if (!keep) clipboard_save(&before);
-    bool ok = clipboard_put(wide, !keep);
+    bool there = clipboard_put(wide, !keep), typed = true;
     CloseClipboard();
     DWORD ours = GetClipboardSequenceNumber();
-    if (ok && do_paste) {
+    if (there && do_paste) {
         Sleep(30);
-        ok = paste();
+        typed = paste();
         /* The target reads the clipboard after it handles the keys, so the old text waits a little. */
         if (!keep) Sleep(350);
     }
     if (!keep) {
-        /* Not if somebody has copied something else meanwhile. */
-        bool open = GetClipboardSequenceNumber() == ours && clipboard_open();
+        /* Not if somebody has copied something else meanwhile, or if the text would be lost. */
+        bool open = typed && GetClipboardSequenceNumber() == ours && clipboard_open();
         clipboard_restore(&before, open);
         if (open) CloseClipboard();
     }
     free(wide);
-    return ok ? 0 : 3;
+    return !there ? 2 : typed ? 0 : 3;
 }
 
 void dictula_press_enter(uint32_t after_ms) {
-    INPUT keys[2];
+    INPUT keys[10];
     if (after_ms) Sleep(after_ms);
-    send_key(&keys[0], VK_RETURN, false);
-    send_key(&keys[1], VK_RETURN, true);
-    SendInput(2, keys, sizeof *keys);
+    UINT n = release_modifiers(keys);
+    send_key(&keys[n++], VK_RETURN, false);
+    send_key(&keys[n++], VK_RETURN, true);
+    SendInput(n, keys, sizeof *keys);
 }
 
 /* ---- the rest ----------------------------------------------------------------------------- */

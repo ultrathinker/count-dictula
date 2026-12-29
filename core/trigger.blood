@@ -71,6 +71,7 @@ pub fn Trigger.step(mut t: Trigger, event: Event, now_ms: u64) -> Action {
         (.Waiting { .. }, .HoldUp | .HoldCombo | .Cancel) => { t = .Idle; .Drop }
         (.Waiting { .. }, .Toggle) => { t = .Toggled; .Listen }
         (.Waiting { .. }, .MouseDown) => { t = .Clicking { since_ms: now_ms }; .Listen }
+        (.Idle | .Waiting { .. }, .Send) => .Enter
         (.Waiting { since_ms }, _) => {
             if now_ms < since_ms + HOLD_AFTER_MS { return .None }
             t = .Held
@@ -89,7 +90,6 @@ pub fn Trigger.step(mut t: Trigger, event: Event, now_ms: u64) -> Action {
         (.Toggled, .Toggle) => { t = .Idle; .Finish }
         (.Held | .Toggled | .Clicking { .. }, .Write) => { t = .Idle; .Write }
         (.Held | .Toggled | .Clicking { .. }, .Send) => { t = .Idle; .Send }
-        (.Idle | .Waiting { .. }, .Send) => .Enter
         (.Held | .Toggled, .Cancel) => { t = .Idle; .Drop }
         _ => .None
     }

@@ -1,8 +1,8 @@
 # Third-party notices
 
 Count Dictula is released under the [MIT License](LICENSE). The installed program also contains the
-works below. The installer puts the full license texts into the `licenses` folder next to the
-program.
+works below. Their full license texts are in the `licenses` folder next to the program, on a Mac inside
+it under `Contents/Resources/licenses`.
 
 | Work | What it does here | License |
 |---|---|---|

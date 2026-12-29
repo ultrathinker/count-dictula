@@ -22,6 +22,7 @@ pub const FETCH_NONE: u32 = 0
 pub const FETCH_RUNNING: u32 = 1
 pub const FETCH_READY: u32 = 2
 pub const FETCH_NO_CONNECTION: u32 = 3
+pub const FETCH_WRONG_FILE: u32 = 4
 
 pub shareable extern service Host {
     fn start(separate: i32) -> i32 = "dictula_host_start"

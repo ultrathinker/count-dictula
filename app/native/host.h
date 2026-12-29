@@ -100,7 +100,8 @@ void dictula_mic_pretend(const float *samples, size_t count);
 void dictula_play(const int16_t *samples, size_t count, uint32_t rate);
 
 /* Puts text on the clipboard and, if paste is set, sends Ctrl+V, or Command+V on
- * macOS. Unless keep is set, what was on the clipboard before comes back afterwards. 0 on success. */
+ * macOS. Unless keep is set, what was on the clipboard before comes back afterwards. 0 on success, 3 if the
+ * text is on the clipboard but could not be typed. */
 int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t paste, int32_t keep);
 /* Presses Enter after so many milliseconds. */
 void dictula_press_enter(uint32_t after_ms);

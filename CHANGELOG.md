@@ -5,6 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- The recording ends when the screen is locked or the computer goes to sleep, instead of listening on
+- Command + Q, logging out and shutting down close the program on a Mac with a window open
+- Right Alt works as the hold key on keyboards with AltGr, and Enter writes the text while it is held
+- The keys keep working if Windows is slow to answer, and after sleep
+- Your words stay on the clipboard if they could not be typed
+- Large pictures survive on the clipboard while the text is written
+- The mouse button for Enter presses it even if nothing was said
+- A shortcut works at once after recording a new one was given up with Esc
+- The settings no longer open at every login if nothing was ever changed in them
+- A language can be downloaded again if there was no room for it on the disk
+- Enter on the keypad of a Mac
+- The disk image has all license texts
+
 ## [0.2.0] - 2026-12-29
 
 - Count Dictula for macOS 15 and later on Apple silicon

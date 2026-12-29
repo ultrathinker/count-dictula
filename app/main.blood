@@ -68,6 +68,8 @@ pub struct State {
     page: bool = false
     art: Art = Art {}
     phase: Phase = .Loading
+    /// `Board.loads` when `ready` was filled.
+    loads: u64 = 0
     text: str = ""
     meter: dictula.core.Meter = dictula.core.Meter {}
     voice: dictula.core.Strip = dictula.core.Strip {}
@@ -206,11 +208,15 @@ fn places(settings: dictula.core.Settings) -> Vec<u64> {
     out
 }
 
+fn look_for_models(mut s: State, folders: Folders) needs { std.sys.Fs } {
+    s.ready = []
+    for i in 0..dictula.core.MODELS.len() { s.ready.push(model_file(folders, i).is_some()) }
+}
+
 /// Shows the settings window with an up-to-date list of microphones and models.
 fn open_settings(mut s: State, folders: Folders) needs { Host, std.sys.Fs } {
     s.settings_open = true
-    s.ready = []
-    for i in 0..dictula.core.MODELS.len() { s.ready.push(model_file(folders, i).is_some()) }
+    look_for_models(mut s, folders)
     if Host.fetch_state() == FETCH_NONE { s.picks = places(s.settings) }
     s.mics = [Mic { id: "", name: if s.mac { "Same as macOS" } else { "Same as Windows" } }]
     for m in microphones() { s.mics.push(m.clone()) }
@@ -233,6 +239,8 @@ struct Applied {
     volume_changed_ms: u64 = 0
     /// A download has just ended well: the listening thread shall take it.
     model_arrived: bool = false
+    /// There is no file yet. Until there is, every start would look like the first.
+    unsaved: bool = false
 }
 
 /// Carries out what the user changed in the window.
@@ -259,8 +267,9 @@ fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<
         if Host.autostart_set(if s.autostart { 1 } else { 0 }) != 0 { s.autostart = done.autostart }
         done.autostart = s.autostart
     }
-    if s.settings != done.settings || done.model_arrived {
+    if s.settings != done.settings || done.model_arrived || done.unsaved {
         done.model_arrived = false
+        done.unsaved = false
         // Let the user hear the new volume, once the slider has settled.
         if s.settings.volume != done.settings.volume { done.volume_changed_ms = now_ms() }
         done.settings = s.settings.clone()
@@ -278,7 +287,7 @@ fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<
 }
 
 /// Copies the listening thread's news into the windows' state.
-fn refresh(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { Host } {
+fn refresh(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) needs { Host, std.sys.Fs } {
     let fetched = Host.fetch_state()
     if fetched == FETCH_READY && s.fetch_state != FETCH_READY {
         if s.fetching < s.ready.len() { s.ready[s.fetching] = true }
@@ -291,8 +300,10 @@ fn refresh(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mute
     let was = s.phase
     let news = false
     let words = false
+    let loads = s.loads
     board.with_mutex { mut b =>
         s.phase = b.phase
+        s.loads = b.loads
         if s.text != b.text { s.text = b.text.clone(); words = true }
         if b.notice_id != s.notice_id {
             s.notice_id = b.notice_id
@@ -300,6 +311,8 @@ fn refresh(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mute
             news = true
         }
     }
+    // A model that arrived may still not have fitted on the disk.
+    if s.loads != loads && s.settings_open { look_for_models(mut s, folders) }
     if news { s.notice_until_ms = now_ms() + NOTICE_MS }
     if s.notice_until_ms > 0 && (now_ms() > s.notice_until_ms || s.phase == .Listening) { s.notice_until_ms = 0 }
     if s.phase != was || news {
@@ -362,14 +375,16 @@ fn ornament(mut w: ui.Window, which: u32, color: u32, flip: u32, width: u32, hei
     w.upload_image(rgba, width.to_u64(), height.to_u64())
 }
 
-fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: str, folders: Folders) needs { Host, std.sys.Fs, ui.WindowHost } {
-    let done = Applied { settings: s.settings.clone() }
+fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: str, folders: Folders, unsaved: bool) needs { Host, std.sys.Fs, ui.WindowHost } {
+    let done = Applied { settings: s.settings.clone(), unsaved }
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
     let smooth = false
     let art_of: (u64, u64) = (0, 0)
     while r.next(mut s, shell, draw, on) {
+        // Command + Q, or the Mac is shutting down.
+        if r.quit_requested() { r.request_quit() }
         loop {
             match Host.ui_event() {
                 0 => break
@@ -392,7 +407,7 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
             }
         }
         let was = s.phase
-        refresh(mut s, mut done, board)
+        refresh(mut s, mut done, board, folders)
         apply(mut s, mut done, board, file)
         // Asleep until something happens, except while the overlay moves or a new volume settles.
         let moving = s.overlay_shown()
@@ -514,7 +529,7 @@ pub fn main() -> u8 {
                 listen(shared, folders)
                 shared.release_mutex()
             }
-            windows(board, move state, file, folders)
+            windows(board, move state, file, folders, saved.is_empty())
             board.with_mutex { mut b => b.quit = true }
             Host.event_wake()
             task.join_ok()

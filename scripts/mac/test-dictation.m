@@ -186,20 +186,42 @@ int main(int argc, const char *argv[]) {
         check([g_at_enter containsString:@"write down every word"], @"and even then the text comes first");
         rest(1);
         check(g_enters == 4, @"each click is one Enter");
+
+        g_text.string = @"";
+        post(kVK_RightOption, true, right_option);
+        rest(5);
+        post(kVK_ANSI_KeypadEnter, true, right_option);
+        post(kVK_ANSI_KeypadEnter, false, right_option);
+        bool wrote = wait_for(15, ^{ return written(); });
+        post(kVK_RightOption, false, 0);
+        check(wrote, @"Enter on the keypad writes the text while the hold key is still down");
+
+        g_text.string = @"";
+        press_shortcut();
+        rest(5);
+        [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.apple.screenIsLocked" object:nil userInfo:nil deliverImmediately:YES];
+        check(wait_for(15, ^{ return written(); }), @"locking the screen ends the recording");
+        rest(1);
+        check(!listening(), @"and the overlay is gone");
         check(g_count.running, @"the program still runs");
         [g_count terminate];
         [g_count waitUntilExit];
 
-        /* Without --tray the settings open. */
+        /* Without --tray the settings open, and at the very first start there are none yet. */
+        NSString *first = [g_folder stringByAppendingPathComponent:@"first/settings.json"];
+        [NSFileManager.defaultManager createDirectoryAtPath:first.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+        [@"" writeToFile:first atomically:YES encoding:NSUTF8StringEncoding error:nil];
         g_count = [[NSTask alloc] init];
         g_count.launchPath = program;
-        g_count.arguments = @[ @"--settings", settings, @"--microphone", recording ];
+        g_count.arguments = @[ @"--settings", first, @"--microphone", recording ];
         [g_count launch];
         [window orderOut:nil];
         check(wait_for(10, ^{ return listening(); }), @"the settings window opens");
         rest(3);
         picture(@"settings.png");
-        [g_count terminate];
+        check([[NSString stringWithContentsOfFile:first encoding:NSUTF8StringEncoding error:nil] containsString:@"shortcut"], @"the first start leaves settings behind");
+        [[NSRunningApplication runningApplicationWithProcessIdentifier:g_count.processIdentifier] terminate];
+        check(wait_for(10, ^{ return (bool)!g_count.running; }), @"it quits when macOS asks, with the settings open");
     }
     return 0;
 }

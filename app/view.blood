@@ -238,7 +238,7 @@ fn model_line(s: State, mut v: ui.View<Msg>) {
             v.button_box("page", "TinyASR on GitHub", .Hug, .Fixed { pt: 30.0 }, link, .Page)
             v.space()
             if s.fetch_state == FETCH_NO_CONNECTION { v.text("trouble", "No connection", v.style(ui.Style { color: .Some(rgb(0xFF8A96)) })) }
-            else if s.fetch_state != FETCH_NONE { v.text("trouble", "The file is damaged", v.style(ui.Style { color: .Some(rgb(0xFF8A96)) })) }
+            else if s.fetch_state == FETCH_WRONG_FILE { v.text("trouble", "The file is damaged", v.style(ui.Style { color: .Some(rgb(0xFF8A96)) })) }
             plain_button(mut v, "fetch", if s.fetch_state == FETCH_NONE { "Download $size MB" } else { "Try again" }, .Fetch)
         }
     }

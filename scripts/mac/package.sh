@@ -6,6 +6,9 @@ cd "$(dirname "$0")/../.."
 app="build/${1:-app}/Count Dictula.app"
 version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' app/package.blood)
 dmg=dist/count-dictula-$version.dmg
+for name in 'Count Dictula' 'Third-party notices' TinyASR 'Silero VAD' Rust Blood 'Blood notices' Unicode; do
+    [ -f "$app/Contents/Resources/licenses/$name.txt" ] || { echo "no license text: $name" >&2; exit 1; }
+done
 stage=$(mktemp -d)
 mkdir -p dist
 cp -R "$app" "$stage/"

@@ -15,6 +15,7 @@ Add-Type -Namespace Trial -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string name, string title);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr window);
+[DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
 '@
 
 function Assert($ok, $what) { if (-not $ok) { throw "FAILED: $what" }; "ok: $what" }
@@ -32,6 +33,11 @@ function Press([byte[]]$keys) {
     [array]::Reverse($keys)
     foreach ($key in $keys) { [Trial.Win]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
 }
+# Tells the program that the screen was locked (7) or unlocked (8).
+function Send-Session([int]$what) {
+    $window = [Trial.Win]::FindWindowW('CountDictulaHost', 'Count Dictula on trial')
+    [Trial.Win]::PostMessageW($window, 0x2B1, [IntPtr]$what, [IntPtr]::Zero) | Out-Null
+}
 function Click-Forward {
     [Trial.Win]::mouse_event(0x80, 0, 0, 2, [UIntPtr]::Zero)
     [Trial.Win]::mouse_event(0x100, 0, 0, 2, [UIntPtr]::Zero)
@@ -45,8 +51,8 @@ $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $voice.SetOutputToWaveFile($wav, (New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, Sixteen, Mono))
 $voice.Speak('Good evening. I will write down every word you say.')
 $voice.Dispose()
-# Ctrl + Alt + F9, and the text does not stay on the clipboard.
-[IO.File]::WriteAllText($settings, '{"shortcut": 327800, "hold": "Off", "enter": "Forward", "keep": false, "volume": 0, "language": "ru,en"}')
+# Ctrl + Alt + F9 or the right Alt, and the text does not stay on the clipboard.
+[IO.File]::WriteAllText($settings, '{"shortcut": 327800, "hold": "RightAlt", "enter": "Forward", "keep": false, "volume": 0, "language": "ru,en"}')
 
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Count Dictula trial'
@@ -111,6 +117,37 @@ try {
     Assert ($script:atEnter -match 'write down every word') 'and even then the text comes first'
     Wait-For { $false } 1 | Out-Null
     Assert ($script:enters -eq 4) 'each click is one Enter'
+
+    $box.Text = ''
+    [Trial.Win]::keybd_event(0xA5, 0, 1, [UIntPtr]::Zero)
+    Wait-For { $false } 5 | Out-Null
+    Press 0x0D
+    $wrote = Wait-For { $box.Text -match 'write down every word' } 15
+    [Trial.Win]::keybd_event(0xA5, 0, 3, [UIntPtr]::Zero)
+    Assert $wrote 'Enter writes the text while the hold key is still down'
+    Wait-For { $false } 1 | Out-Null
+    Assert ($script:enters -eq 4) 'and does not reach the window either'
+
+    $box.Text = ''
+    Press $shortcut
+    Wait-For { $false } 5 | Out-Null
+    Send-Session 7
+    Assert (Wait-For { $box.Text -match 'write down every word' } 15) 'locking the screen ends the recording'
+    Send-Session 8
+    Wait-For { $false } 1 | Out-Null
+    $box.Text = ''
+    Press $shortcut
+    Assert (Wait-For { Listening } 5) 'the shortcut still works after unlocking'
+    Press 0x1B
+
+    # Without --tray and without settings, as at the very first start.
+    $first = Join-Path $trial 'first\settings.json'
+    New-Item -ItemType Directory -Force (Split-Path $first) | Out-Null
+    if (Test-Path $first) { Clear-Content $first }
+    $other = Start-Process $Exe -ArgumentList '--settings', "`"$first`"", '--microphone', "`"$wav`"" -PassThru
+    $saved = Wait-For { (Test-Path $first) -and (Get-Content -Raw $first) -match 'shortcut' } 10
+    Stop-Process -Id $other.Id -Force
+    Assert $saved 'the first start leaves settings behind'
 } finally {
     $form.Close()
     Stop-Process -Id $count.Id -Force -ErrorAction SilentlyContinue

@@ -14,6 +14,8 @@ pub struct Board {
     pub notice_id: u64 = 0
     pub settings: dictula.core.Settings
     pub settings_id: u64 = 1
+    /// Counts how often models were loaded, so that the window looks again which of them are here.
+    pub loads: u64 = 0
     pub quit: bool = false
 }
 
@@ -41,9 +43,9 @@ fn take(mut r: Recording, ears: Ears, settings: dictula.core.Settings, board: st
 const ARRIVE_MS: u64 = 300
 
 /// Recognizes the rest of the recording and writes the text where the user is typing. Returns when
-/// that was, or 0 if there was nothing to write.
-fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) -> u64 needs { Host, Speech } {
-    let written: u64 = 0
+/// that was, 0 if nothing was said, or nothing if there are words that were not typed.
+fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) -> Option<u64> needs { Host, Speech } {
+    let written: Option<u64> = .Some(0)
     // From here on the overlay stays only if there are words to finish.
     set_phase(board, .Writing)
     // People let go of the key on the last syllable, so listen a moment longer.
@@ -67,7 +69,9 @@ fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, board: std
         Host.play(cue.samples(settings.volume), dictula.core.RATE)
         let pasted = now_ms()
         let sent = Host.deliver(text.trim(), if settings.paste { 1 } else { 0 }, if settings.keep || !settings.paste { 1 } else { 0 })
-        if sent != 0 { notify(board, "Could not reach the clipboard") } else if settings.paste { written = pasted }
+        written = if sent == 0 && settings.paste { .Some(pasted) } else { .None }
+        if sent == 3 { notify(board, "Your words are on the clipboard") }
+        else if sent != 0 { notify(board, "Could not reach the clipboard") }
     }
     r.close()
     set_phase(board, .Ready)
@@ -91,6 +95,8 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) n
     let recording = Recording.none()
     // When the last text was written.
     let written: u64 = 0
+    // Whether the microphone went on when the hold key went down.
+    let open = false
     let pcm = Vec.filled<f32>(3200, 0.0)
     while true {
         let (quit, id) = board.with_mutex { mut b => (b.quit, b.settings_id) }
@@ -108,6 +114,7 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) n
             if !trouble.is_empty() { notify(board, trouble) }
             // A download that nobody wanted after all.
             if Host.fetch_state() == FETCH_READY { Host.fetch_stop() }
+            board.with_mutex { mut b => b.loads += 1 }
             set_phase(board, if ears.languages.is_empty() { .Broken } else { .Ready })
         }
         let wait: u32 = match trigger { .Idle => 60_000, .Waiting { .. } => 20, _ => 0 }
@@ -125,12 +132,12 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) n
         }
         match action {
             .None => {}
-            .Prepare => {
-                if Host.mic_open(settings.microphone) != 0 { trigger = .Idle }
-            }
+            // If this fails nobody needs to know yet: the key may be the start of Ctrl+C.
+            .Prepare => open = Host.mic_open(settings.microphone) == 0
             .Listen => {
                 // After `.Prepare` the microphone is already on and has the first words.
-                let opened = event != .Toggle && event != .MouseDown
+                let opened = open && event != .Toggle && event != .MouseDown
+                open = false
                 if !opened && Host.mic_open(settings.microphone) != 0 {
                     trigger = .Idle
                     notify(board, "The microphone could not be opened")
@@ -145,8 +152,10 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) n
             .Enter => {}
             .Finish | .Write | .Send => {
                 Host.cancel_key(0)
-                written = finish(mut recording, mut ears, action, board, settings, mut pcm)
-                if action == .Send && written > 0 { press_enter(written) }
+                let sent = finish(mut recording, mut ears, action, board, settings, mut pcm)
+                written = sent ?? 0
+                // Not if words are missing: half a message would go out.
+                if action == .Send && sent.is_some() { press_enter(written) }
             }
             .Drop => {
                 Host.cancel_key(0)
@@ -161,7 +170,7 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) n
                 trigger = .Idle
                 Host.cancel_key(0)
                 notify(board, "The microphone was disconnected")
-                written = finish(mut recording, mut ears, .Finish, board, settings, mut pcm)
+                written = finish(mut recording, mut ears, .Finish, board, settings, mut pcm) ?? 0
             } else {
                 take(mut recording, ears, settings, board, pcm.view_of()[0..n.to_u64()])
             }

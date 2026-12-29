@@ -144,7 +144,7 @@ static const Key KEYS[] = {
     {'U', kVK_ANSI_U, "U"}, {'V', kVK_ANSI_V, "V"}, {'W', kVK_ANSI_W, "W"}, {'X', kVK_ANSI_X, "X"}, {'Y', kVK_ANSI_Y, "Y"},
     {'Z', kVK_ANSI_Z, "Z"}, {'0', kVK_ANSI_0, "0"}, {'1', kVK_ANSI_1, "1"}, {'2', kVK_ANSI_2, "2"}, {'3', kVK_ANSI_3, "3"},
     {'4', kVK_ANSI_4, "4"}, {'5', kVK_ANSI_5, "5"}, {'6', kVK_ANSI_6, "6"}, {'7', kVK_ANSI_7, "7"}, {'8', kVK_ANSI_8, "8"},
-    {'9', kVK_ANSI_9, "9"}, {0x20, kVK_Space, "Space"}, {VK_RETURN, kVK_Return, "Return"}, {0x09, kVK_Tab, "Tab"},
+    {'9', kVK_ANSI_9, "9"}, {0x20, kVK_Space, "Space"}, {VK_RETURN, kVK_Return, "Return"}, {VK_RETURN, kVK_ANSI_KeypadEnter, "Return"}, {0x09, kVK_Tab, "Tab"},
     {0x08, kVK_Delete, "Delete"}, {VK_ESCAPE, kVK_Escape, "Esc"}, {0x2E, kVK_ForwardDelete, "Forward Delete"},
     {0x24, kVK_Home, "Home"}, {0x23, kVK_End, "End"}, {0x21, kVK_PageUp, "Page Up"}, {0x22, kVK_PageDown, "Page Down"},
     {0x25, kVK_LeftArrow, "Left"}, {0x26, kVK_UpArrow, "Up"}, {0x27, kVK_RightArrow, "Right"}, {0x28, kVK_DownArrow, "Down"},
@@ -179,6 +179,7 @@ static size_t g_pretend_count;
 static _Atomic uint32_t g_shortcut, g_hold_key, g_recorded, g_mouse_button, g_enter_button;
 static atomic_bool g_recording, g_cancel_on, g_keys_allowed;
 static bool g_shortcut_down, g_escape_down, g_return_down, g_hold_down, g_hold_sent, g_mouse_down;
+static uint32_t g_recorded_key; /* ended the recording of a shortcut, and is still down */
 static uint32_t g_enter_held; /* the button that went down for it, whatever is chosen when it comes up */
 static CFMachPortRef g_tap;
 
@@ -229,9 +230,14 @@ static bool on_key(uint32_t vk, bool down, uint32_t mods) {
             else if (mods == 0 && !works_alone(vk)) return false;
             else g_recorded = mods << 16 | vk;
             g_recording = false;
-            g_shortcut_down = true; /* its release belongs to the recording, not to dictation */
+            g_recorded_key = vk;
             send_ui_event(DICTULA_UI_SHORTCUT);
         }
+        return false;
+    }
+
+    if (vk == g_recorded_key) { /* its release belongs to the recording, not to dictation */
+        if (!down) g_recorded_key = 0;
         return false;
     }
 
@@ -317,10 +323,23 @@ static CGEventRef on_input(CGEventTapProxy proxy, CGEventType type, CGEventRef e
     return pass ? event : NULL;
 }
 
+/* Releases that nobody will report: the screen is being locked, or the Mac goes to sleep. The
+ * microphone must not stay open there, so what was said so far is written. */
+static void let_go(void) {
+    if (g_hold_sent) send_event(DICTULA_EV_HOLD_UP);
+    if (g_cancel_on) send_event(DICTULA_EV_WRITE);
+    g_shortcut_down = g_escape_down = g_return_down = g_hold_down = g_hold_sent = g_mouse_down = false;
+    g_enter_held = 0;
+    g_recorded_key = 0;
+}
+
+static CFRunLoopRef g_keys_loop; /* its thread owns all of the above */
+
 /* The tap needs the user's permission, which may come at any time, and may be taken away again. */
 static void *input_thread(void *unused) {
     (void)unused;
     pthread_setname_np("keys");
+    g_keys_loop = CFRunLoopGetCurrent();
     for (;;) {
         @autoreleasepool {
             CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventKeyUp) | CGEventMaskBit(kCGEventFlagsChanged) |
@@ -473,6 +492,11 @@ static _Atomic uint32_t g_tray_state;
 - (void)onToggle { send_event(DICTULA_EV_TOGGLE); }
 - (void)onSettings { send_ui_event(DICTULA_UI_SETTINGS); }
 - (void)onQuit { send_ui_event(DICTULA_UI_QUIT); }
+- (void)onAway {
+    if (!g_keys_loop) return;
+    CFRunLoopPerformBlock(g_keys_loop, kCFRunLoopDefaultMode, ^{ let_go(); });
+    CFRunLoopWakeUp(g_keys_loop);
+}
 - (void)onReopen:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
     (void)event;
     (void)reply;
@@ -578,8 +602,12 @@ int32_t dictula_host_start(int32_t separate) {
         g_keys_allowed = AXIsProcessTrusted();
         g_menu = [[DictulaMenu alloc] init];
         [g_menu start];
+        NSDistributedNotificationCenter *notes = NSDistributedNotificationCenter.defaultCenter;
+        NSNotificationCenter *system = NSWorkspace.sharedWorkspace.notificationCenter;
+        [notes addObserver:g_menu selector:@selector(onAway) name:@"com.apple.screenIsLocked" object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+        [system addObserver:g_menu selector:@selector(onAway) name:NSWorkspaceWillSleepNotification object:nil];
+        [system addObserver:g_menu selector:@selector(onAway) name:NSWorkspaceSessionDidResignActiveNotification object:nil];
         if (!separate) {
-            NSDistributedNotificationCenter *notes = NSDistributedNotificationCenter.defaultCenter;
             [notes addObserver:g_menu selector:@selector(onSettings) name:SHOW_NOTE object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
             [notes addObserver:g_menu selector:@selector(onQuit) name:QUIT_NOTE object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
         }
@@ -852,6 +880,8 @@ int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32
         if (![board writeObjects:@[ item ]]) return 2;
         NSInteger ours = board.changeCount;
         if (do_paste) {
+            /* Without the permission nothing is typed, and the text stays where the user can paste it. */
+            if (!g_keys_allowed) return 3;
             usleep(30000);
             press(kVK_ANSI_V, kCGEventFlagMaskCommand);
             /* The target reads the clipboard after it handles the keys, so the old contents wait a little. */

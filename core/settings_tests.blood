@@ -20,6 +20,7 @@ test "a Mac begins with keys that every Mac has" {
     assert Settings.parse(r#"{"shortcut": 0}"#, true).shortcut == 0x30020
     let kept = Settings { shortcut: 0x20041, hold: .Menu }
     assert Settings.parse(kept.to_text(), true) == kept
+    assert Settings.parse(Settings { hold: .CapsLock }.to_text(), true).hold == .RightAlt
 }
 
 test "impossible values are repaired" {

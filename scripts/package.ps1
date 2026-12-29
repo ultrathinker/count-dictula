@@ -26,6 +26,7 @@ Copy-Item -Force (Join-Path $root 'LICENSE') (Join-Path $licenses 'Count Dictula
 Copy-Item -Force (Join-Path $root 'THIRD-PARTY-NOTICES.md') (Join-Path $licenses 'Third-party notices.txt')
 Copy-Item -Force (Join-Path $root 'build\tinyasr\LICENSE') (Join-Path $licenses 'TinyASR.txt')
 Copy-Item -Force (Join-Path $root 'third_party\silero-vad.LICENSE') (Join-Path $licenses 'Silero VAD.txt')
+Copy-Item -Force (Join-Path $root 'third_party\rust.LICENSE') (Join-Path $licenses 'Rust.txt')
 Copy-Item -Force (Join-Path $blood 'LICENSE') (Join-Path $licenses 'Blood.txt')
 Copy-Item -Force (Join-Path $blood 'THIRD-PARTY-NOTICES.md') (Join-Path $licenses 'Blood notices.txt')
 Copy-Item -Force (Join-Path $blood 'UNICODE-LICENSE.txt') (Join-Path $licenses 'Unicode.txt')

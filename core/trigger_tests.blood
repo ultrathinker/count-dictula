@@ -81,6 +81,8 @@ test "whatever is pressed, the microphone is open exactly while it should be" (s
 
 test "the mouse button for Enter always presses it, after the text if there is one" {
     assert run([(.Send, 0)]) == [Action.Enter]
+    // The hold key has just gone down, and nothing is being said yet.
+    assert run([(.HoldDown, 0), (.Send, 100), (.HoldUp, 150)]) == [Action.Prepare, Action.Enter, Action.Drop]
     assert run([(.Toggle, 0), (.Send, 2000), (.Send, 2100)]) == [Action.Listen, Action.Send, Action.Enter]
     // Stopped by hand: the text comes first, and then Enter.
     assert run([(.Toggle, 0), (.Toggle, 2000), (.Send, 2010)]) == [Action.Listen, Action.Finish, Action.Enter]
