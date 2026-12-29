@@ -20,6 +20,7 @@ enum {
     DICTULA_EV_MOUSE_DOWN = 6, /* the mouse button chosen for listening */
     DICTULA_EV_MOUSE_UP = 7,
     DICTULA_EV_WRITE = 9,      /* Enter while listening, or the paper plane on the overlay */
+    DICTULA_EV_SEND = 10,      /* the mouse button for Enter */
     DICTULA_EV_WAKE = 8        /* settings changed, or the app is closing */
 };
 
@@ -56,7 +57,7 @@ void dictula_smooth(int32_t on);
 /* The shortcut starts and stops listening. The hold key, a virtual key or 0, listens while it is
  * down. Ctrl and Alt keep their usual work as a hold key; other keys do nothing else meanwhile.
  * The mouse buttons are VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2 or 0, and do nothing else either.
- * The second one presses Enter, or while listening writes the text. */
+ * The second one reports DICTULA_EV_SEND. */
 void dictula_keys_set(uint32_t shortcut, uint32_t hold_key, uint32_t mouse_button, uint32_t enter_button);
 /* While on, the next key combination is recorded instead of acted on. */
 void dictula_shortcut_record(int32_t on);
@@ -91,6 +92,8 @@ void dictula_play(const int16_t *samples, size_t count, uint32_t rate);
 /* Puts text on the clipboard and, if paste is set, sends Ctrl+V. Unless keep is set, what was on the clipboard before comes back afterwards.
  * 0 on success. */
 int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t paste, int32_t keep);
+/* Presses Enter after so many milliseconds. */
+void dictula_press_enter(uint32_t after_ms);
 
 void dictula_tray_state(uint32_t state);
 int32_t dictula_autostart_get(void);

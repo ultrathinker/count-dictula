@@ -30,7 +30,7 @@ static const PROPERTYKEY DICTULA_PKEY_FriendlyName = {{0xA45C254E, 0xDF1C, 0x4EF
 #define HOST_CLASS L"CountDictulaHost"
 #define RUN_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 
-enum { WM_TRAY = WM_APP + 1, WM_TRAY_STATE = WM_APP + 2, WM_SHOW_SETTINGS = WM_APP + 3, WM_MOUSE_HOOK = WM_APP + 4, WM_ENTER_KEY = WM_APP + 5 };
+enum { WM_TRAY = WM_APP + 1, WM_TRAY_STATE = WM_APP + 2, WM_SHOW_SETTINGS = WM_APP + 3, WM_MOUSE_HOOK = WM_APP + 4 };
 enum { MENU_TOGGLE = 1, MENU_SETTINGS = 2, MENU_QUIT = 3 };
 
 /* Marks the keys we send ourselves, so the keyboard hook leaves them alone. */
@@ -135,7 +135,7 @@ static bool g_shortcut_down, g_escape_down, g_return_down, g_hold_down, g_hold_s
 static HHOOK g_hook, g_mouse_hook;
 static volatile LONG g_mouse_button, g_enter_button;
 static LONG g_enter_held; /* the button that went down for it, whatever is chosen when it comes up */
-static bool g_mouse_down, g_enter_down;
+static bool g_mouse_down;
 
 static bool key_down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
@@ -258,10 +258,8 @@ static LRESULT CALLBACK on_mouse(int code, WPARAM wp, LPARAM lp) {
             button = HIWORD(((const MSLLHOOKSTRUCT *)lp)->mouseData) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2;
         }
         if ((down && button == g_enter_button) || (up && button == g_enter_held)) {
-            /* A hook must be quick, so the key is pressed after it returns. */
-            if (down && g_cancel_on) send_event(DICTULA_EV_WRITE);
-            else if (down || g_enter_down) PostMessageW(g_host_window, WM_ENTER_KEY, down, 0);
-            g_enter_down = down && !g_cancel_on;
+            /* The listening thread presses the key: after a text that is still being written. */
+            if (down) send_event(DICTULA_EV_SEND);
             g_enter_held = down ? button : 0;
             return 1;
         }
@@ -393,12 +391,6 @@ static LRESULT CALLBACK host_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_TRAY_STATE: tray_show(NIM_MODIFY); return 0;
         case WM_MOUSE_HOOK: mouse_hook_update(); return 0;
-        case WM_ENTER_KEY: {
-            INPUT key;
-            send_key(&key, VK_RETURN, wp == 0);
-            SendInput(1, &key, sizeof key);
-            return 0;
-        }
         case WM_SHOW_SETTINGS: send_ui_event(DICTULA_UI_SETTINGS); return 0;
         case WM_CLOSE: DestroyWindow(window); return 0;
         case WM_QUERYENDSESSION: return TRUE;
@@ -894,6 +886,14 @@ int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32
     }
     free(wide);
     return ok ? 0 : 3;
+}
+
+void dictula_press_enter(uint32_t after_ms) {
+    INPUT keys[2];
+    if (after_ms) Sleep(after_ms);
+    send_key(&keys[0], VK_RETURN, false);
+    send_key(&keys[1], VK_RETURN, true);
+    SendInput(2, keys, sizeof *keys);
 }
 
 /* ---- the rest ----------------------------------------------------------------------------- */

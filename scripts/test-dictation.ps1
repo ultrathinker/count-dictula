@@ -10,6 +10,7 @@ $wav = Join-Path $trial 'sentence.wav'
 Add-Type -AssemblyName System.Windows.Forms, System.Speech
 Add-Type -Namespace Trial -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string name, string title);
@@ -31,6 +32,10 @@ function Press([byte[]]$keys) {
     [array]::Reverse($keys)
     foreach ($key in $keys) { [Trial.Win]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
 }
+function Click-Forward {
+    [Trial.Win]::mouse_event(0x80, 0, 0, 2, [UIntPtr]::Zero)
+    [Trial.Win]::mouse_event(0x100, 0, 0, 2, [UIntPtr]::Zero)
+}
 function Listening {
     $window = [Trial.Win]::FindWindowW('BloodUiWindowClass', 'Count Dictula is listening')
     $window -ne [IntPtr]::Zero -and [Trial.Win]::IsWindowVisible($window)
@@ -41,7 +46,7 @@ $voice.SetOutputToWaveFile($wav, (New-Object System.Speech.AudioFormat.SpeechAud
 $voice.Speak('Good evening. I will write down every word you say.')
 $voice.Dispose()
 # Ctrl + Alt + F9, and the text does not stay on the clipboard.
-[IO.File]::WriteAllText($settings, '{"shortcut": 327800, "hold": "Off", "keep": false, "volume": 0, "language": "ru,en"}')
+[IO.File]::WriteAllText($settings, '{"shortcut": 327800, "hold": "Off", "enter": "Forward", "keep": false, "volume": 0, "language": "ru,en"}')
 
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Count Dictula trial'
@@ -51,7 +56,8 @@ $box.Dock = 'Fill'
 $box.Multiline = $true
 $form.Controls.Add($box)
 $script:enters = 0
-$box.Add_KeyDown({ if ($_.KeyCode -eq 'Return') { $script:enters++ } })
+$script:atEnter = ''
+$box.Add_KeyDown({ if ($_.KeyCode -eq 'Return') { $script:enters++; $script:atEnter = $box.Text } })
 $form.Show()
 $count = Start-Process $Exe -ArgumentList '--tray', '--settings', "`"$settings`"", '--microphone', "`"$wav`"" -PassThru
 try {
@@ -85,6 +91,26 @@ try {
     Assert (Wait-For { $box.Text -match 'write down every word' } 15) 'the shortcut stops and writes, too'
     Press 0x0D
     Assert (Wait-For { $script:enters -eq 1 } 3) 'afterwards Enter is an ordinary key'
+
+    Click-Forward
+    Assert (Wait-For { $script:enters -eq 2 } 3) 'the mouse button presses Enter'
+
+    $box.Text = ''
+    Press $shortcut
+    Wait-For { $false } 5 | Out-Null
+    Click-Forward
+    Assert (Wait-For { $script:enters -eq 3 } 15) 'while listening the mouse button writes and presses Enter'
+    Assert ($script:atEnter -match 'write down every word') 'the text is there before Enter'
+
+    $box.Text = ''
+    Press $shortcut
+    Wait-For { $false } 5 | Out-Null
+    Press $shortcut
+    Click-Forward
+    Assert (Wait-For { $script:enters -eq 4 } 15) 'the mouse button right after the shortcut presses Enter'
+    Assert ($script:atEnter -match 'write down every word') 'and even then the text comes first'
+    Wait-For { $false } 1 | Out-Null
+    Assert ($script:enters -eq 4) 'each click is one Enter'
 } finally {
     $form.Close()
     Stop-Process -Id $count.Id -Force -ErrorAction SilentlyContinue

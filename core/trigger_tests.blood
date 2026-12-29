@@ -70,11 +70,18 @@ test "whatever is pressed, the microphone is open exactly while it should be" (s
     let now: u64 = 0
     for _ in 0..40u64 {
         now += random.pick(400)
-        match t.step(Event.from_code(random.pick(10).to_u32()), now) {
+        match t.step(Event.from_code(random.pick(11).to_u32()), now) {
             .Prepare | .Listen => open = true
-            .Finish | .Write | .Drop => { assert open; open = false }
-            .None => {}
+            .Finish | .Write | .Send | .Drop => { assert open; open = false }
+            .None | .Enter => {}
         }
         assert open == t.is_open()
     }
+}
+
+test "the mouse button for Enter always presses it, after the text if there is one" {
+    assert run([(.Send, 0)]) == [Action.Enter]
+    assert run([(.Toggle, 0), (.Send, 2000), (.Send, 2100)]) == [Action.Listen, Action.Send, Action.Enter]
+    // Stopped by hand: the text comes first, and then Enter.
+    assert run([(.Toggle, 0), (.Toggle, 2000), (.Send, 2010)]) == [Action.Listen, Action.Finish, Action.Enter]
 }

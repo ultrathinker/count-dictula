@@ -44,6 +44,7 @@ pub shareable extern service Host {
     fn mic_levels(mut out: [f32]) -> u64 = "dictula_mic_levels"
     fn play(samples: [i16], rate: u32) -> () = "dictula_play"
     fn deliver(text: [u8], paste: i32, keep: i32) -> i32 = "dictula_deliver"
+    fn press_enter(after_ms: u32) -> () = "dictula_press_enter"
     fn tray_state(state: u32) -> () = "dictula_tray_state"
     fn autostart_get() -> i32 = "dictula_autostart_get"
     fn autostart_set(on: i32) -> i32 = "dictula_autostart_set"
