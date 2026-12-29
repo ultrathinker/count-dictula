@@ -167,7 +167,7 @@ const TEXT_X: f32 = 26.0
 const TEXT_W: f32 = OVERLAY_W - TEXT_X * 2.0
 
 pub fn draw_overlay(s: State, mut v: ui.View<Msg>) {
-    let card = v.style(ui.Style { radius: 27.0, bg: .Some(rgb(0x1F0911).with_alpha(0.95)), clip_children: true })
+    let card = v.style(ui.Style { radius: 27.0, bg: .Some(overlay_card().with_alpha(0.95)), clip_children: true })
     v.stack("card", ui.Box { h: .Fill, style: card }) { mut v =>
         voice(mut v, s.voice, OVERLAY_W, OVERLAY_H)
         artery(mut v, s.flow, OVERLAY_W, OVERLAY_H)
@@ -207,7 +207,7 @@ fn header(s: State, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { pad: ui.Insets { left: TEXT_X - 2.0, top: 13.0, right: 16.0, bottom: 0.0 } })
     v.row("header", ui.Box { h: .Fixed { pt: 39.0 }, align: .Center, gap: 10.0, style: bar }) { mut v =>
         let beat = 0.5 + 0.5 * std.f32.sin(s.flow * 4.0)
-        let color = if s.phase == .Writing { rgb(0xC9A227) } else { ui.Color.mix_srgb(rgb(0xA30D20), rgb(0xFF3B4D), beat) }
+        let color = if s.phase == .Writing { rgb(0x8F7526) } else { ui.Color.mix_srgb(rgb(0x6A0F1E), rgb(0xB32436), beat) }
         v.canvas("drop", ui.Size.new(14.0, 20.0)) { mut c, _ => blood_drop(mut c, 7.0, 12.0, 5.0, color) }
         v.space()
         if s.phase == .Listening {

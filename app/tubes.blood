@@ -11,6 +11,7 @@ fn at(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x, y } }
 
 pub fn ink() -> ui.Color { rgb(0xF6ECEF) }
 pub fn muted() -> ui.Color { rgb(0xBC9FAC) }
+pub fn overlay_card() -> ui.Color { rgb(0x1F0911) }
 
 /// A line with round ends.
 fn rod(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, width: f32, ink: ui.Color) {
@@ -177,7 +178,7 @@ pub fn voice(mut v: ui.View<Msg>, strip: dictula.core.Strip, width: f32, height:
             if back >= 0.0 && back.to_u64() < strip.levels.len() { level = strip.levels[strip.levels.len() - 1 - back.to_u64()] }
             let near = std.num.min((width - 16.0 - x) / 30.0, (x - 16.0) / 120.0)
             let half = 1.0 + level * (height * 0.5 - 24.0) * std.num.clamp((width - 16.0 - x) / 24.0, 0.0, 1.0)
-            rod(mut c, at(x, middle - half), at(x, middle + half), 5.6, red.with_alpha(0.21 * std.num.clamp(near, 0.0, 1.0)))
+            rod(mut c, at(x, middle - half), at(x, middle + half), 5.6, red.with_alpha(0.07 * std.num.clamp(near, 0.0, 1.0)))
         }
     }
 }
@@ -234,10 +235,14 @@ fn Loop.stroke(l: Loop, mut c: ui.canvas.Ctx, width: f32, ink: ui.Color) {
 /// Blood running round the card in a thin glass tube. `flow` says how far it has come.
 pub fn artery(mut v: ui.View<Msg>, flow: f32, width: f32, height: f32) {
     v.canvas("artery", ui.Size.new(width, height)) { mut c, _ =>
-        let l = Loop { left: 5.0, top: 5.0, right: width - 5.0, bottom: height - 5.0, radius: 22.0 }
-        let dark = rgb(0x8A0919)
-        l.stroke(mut c, 8.0, rgb(0x5A2A40))
-        l.stroke(mut c, 5.4, dark)
+        let l = Loop { left: 4.0, top: 4.0, right: width - 4.0, bottom: height - 4.0, radius: 23.0 }
+        // Faint enough not to draw the eye from the words. The colours are mixed with the card's,
+        // because see-through pieces would show where they overlap.
+        let card = overlay_card()
+        let dark = ui.Color.mix_srgb(card, rgb(0x8A0919), 0.5)
+        let bright = ui.Color.mix_srgb(card, rgb(0xFF2E43), 0.42)
+        l.stroke(mut c, 4.4, ui.Color.mix_srgb(card, rgb(0x5A2A40), 0.55))
+        l.stroke(mut c, 2.6, dark)
         let length = l.length()
         // Three bright waves with soft ends, steeper in front.
         for wave in 0..3u64 {
@@ -246,13 +251,13 @@ pub fn artery(mut v: ui.View<Msg>, flow: f32, width: f32, height: f32) {
                 let part = i.to_f32() / 25.0
                 let glow = if part < 0.25 { part * 4.0 } else { (1.0 - part) / 0.75 }
                 let d = front - i.to_f32() * 6.5
-                c.line(l.point(d, 0.0), l.point(d - 7.2, 0.0), ui.canvas.StrokeStyle { width: 5.4, ink: ui.Color.mix_srgb(dark, rgb(0xFF2E43), glow * glow * (3.0 - 2.0 * glow)) })
+                c.line(l.point(d, 0.0), l.point(d - 7.2, 0.0), ui.canvas.StrokeStyle { width: 2.6, ink: ui.Color.mix_srgb(dark, bright, glow * glow * (3.0 - 2.0 * glow)) })
             }
         }
         for i in 0..22u64 {
             let d = flow * (34.0 + (i * 7 % 11).to_f32() * 5.0) + length * i.to_f32() / 22.0
-            let p = l.point(d, (i % 3).to_f32() * 1.3 - 1.3)
-            disc(mut c, p.x, p.y, 0.9 + (i % 4).to_f32() * 0.28, rgb(0xFFC2CA).with_alpha(0.9))
+            let p = l.point(d, (i % 3).to_f32() * 0.5 - 0.5)
+            disc(mut c, p.x, p.y, 0.6 + (i % 4).to_f32() * 0.15, rgb(0xFFC2CA).with_alpha(0.4))
         }
     }
 }
