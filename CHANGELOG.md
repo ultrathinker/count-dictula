@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- A second look for the settings and the overlay, like the settings of Windows 11 or macOS, light or dark
+  as the system is. A button at the top of the settings changes between it and the crypt
+
 ## [0.2.0] - 2026-12-29
 
 - Count Dictula for macOS 15 and later on Apple silicon

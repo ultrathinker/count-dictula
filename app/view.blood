@@ -15,6 +15,9 @@ const EDGE: f32 = 16.0
 const BUTTONS: f32 = 20.0
 /// Room for the ornament under the last card.
 const BOTTOM: f32 = 42.0
+/// The ordinary page has the same room on three sides, and is not wider than this.
+const PLAIN_EDGE: f32 = 24.0
+const PLAIN_W: f32 = 860.0
 const HEADER: f32 = CREST + 10.0
 const ROW: f32 = 36.0
 const HEAD: f32 = 28.0
@@ -24,21 +27,24 @@ const GAP: f32 = 9.0
 /// How many lines each section has, from the top.
 const SECTIONS: [u64; 4] = [4, 3, 4, 2]
 
-fn section_height(rows: u64) -> f32 { HEAD + rows.to_f32() * ROW + PAD * 2.0 }
+fn section_height(k: Skin, rows: u64) -> f32 { k.head + rows.to_f32() * (k.row + k.between) + k.pad * 2.0 }
 
+const TITLES: [str; 4] = ["WAKE THE COUNT", "EARS", "WRITING", "THE CRYPT"]
+const PLAIN_TITLES: [str; 4] = ["Start listening", "Microphone and languages", "Writing", "Sounds and start"]
 const MOUSE_LABELS: [str; 4] = ["Off", "Back button", "Forward button", "Middle button"]
 const OVERLAY_LABELS: [str; 3] = ["The words", "My voice", "Nothing"]
 
 const CARD_W: f32 = SETTINGS_W - EDGE * 2.0 - 6.0 - (TUBE_W - 3.0)
 
-/// One card of settings.
-fn section(mut v: ui.View<Msg>, s: State, index: u64, title: str, body: |mut ui.View<Msg>| -> ()) {
-    let height = section_height(SECTIONS[index])
-    v.stack("section$index", ui.Box { w: .Fixed { pt: CARD_W }, h: .Fixed { pt: height } }) { mut v =>
-        card_back(mut v, CARD_W, height, s.focused, index)
-        v.col("lines", ui.Box { h: .Fill, pad: ui.Insets.xy(22.0, PAD) }) { mut v =>
-            v.row("head", ui.Box { h: .Fixed { pt: HEAD }, align: .Center }) { mut v =>
-                v.text("title", title, v.style(ui.Style { color: .Some(rgb(0xE8707F)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) }))
+/// One section of settings, with its title.
+fn section(mut v: ui.View<Msg>, s: State, k: Skin, index: u64, body: |mut ui.View<Msg>| -> ()) {
+    let height = section_height(k, SECTIONS[index])
+    let dracula = k.design == .Dracula
+    v.stack("section$index", ui.Box { w: if dracula { .Fixed { pt: CARD_W } } else { .Fill }, h: .Fixed { pt: height } }) { mut v =>
+        if dracula { card_back(mut v, CARD_W, height, s.focused, index) } else { plain_back(mut v, k, SECTIONS[index]) }
+        v.col("lines", ui.Box { h: .Fill, gap: k.between, pad: ui.Insets.xy(0.0, k.pad) }) { mut v =>
+            v.row("head", ui.Box { h: .Fixed { pt: k.head }, align: .Center, pad: ui.Insets.xy(if k.design == .Windows { 0.0 } else { k.indent }, 0.0) }) { mut v =>
+                v.text("title", if dracula { TITLES[index] } else { PLAIN_TITLES[index] }, v.style(ui.Style { color: .Some(k.title), font: ui.Font.sized(k.heading, ui.FACE_SEMIBOLD) }))
                 v.describe_heading()
             }
             body(mut v)
@@ -46,12 +52,12 @@ fn section(mut v: ui.View<Msg>, s: State, index: u64, title: str, body: |mut ui.
     }
 }
 
-/// A line of a card: what it is on the left, the control on the right.
-fn line(mut v: ui.View<Msg>, key: str, label: str, hint: str, control: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { h: .Fixed { pt: ROW }, align: .Center, gap: 10.0 }) { mut v =>
-        v.text("label", label, v.style(ui.Style { color: .Some(ink()) }))
+/// A line of a section: what it is on the left, the control on the right.
+fn line(mut v: ui.View<Msg>, k: Skin, key: str, label: str, hint: str, control: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Fixed { pt: k.row }, align: .Center, gap: 10.0, pad: ui.Insets.xy(k.indent, 0.0) }) { mut v =>
+        v.text("label", label, v.style(ui.Style { color: .Some(k.ink), font: k.font() }))
         if !hint.is_empty() {
-            v.text("hint", hint, v.style(ui.Style { color: .Some(muted()), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
+            v.text("hint", hint, v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(k.small, ui.FACE_REGULAR) }))
         }
         v.space()
         control(mut v)
@@ -59,25 +65,28 @@ fn line(mut v: ui.View<Msg>, key: str, label: str, hint: str, control: |mut ui.V
 }
 
 /// A line with a switch; a click anywhere on it counts.
-fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
-    v.stack(key, ui.Box { h: .Fixed { pt: ROW } }) { mut v =>
+fn toggle(mut v: ui.View<Msg>, k: Skin, key: str, label: str, on: bool, move msg: Msg) {
+    v.stack(key, ui.Box { h: .Fixed { pt: k.row } }) { mut v =>
         let owner = v.scope_id().child("action")
         let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
         v.button_box("action", "", .Fill, .Fill, clear, move msg)
         v.describe_label(label)
         v.describe_switch(on)
-        v.row("look", ui.Box { h: .Fill, align: .Center }) { mut v =>
+        v.row("look", ui.Box { h: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(k.indent, 0.0) }) { mut v =>
             v.decorative()
-            v.text("label", label, v.style(ui.Style { color: .Some(ink()) }))
+            let text = v.style(ui.Style { color: .Some(k.ink), font: k.font() })
+            v.text("label", label, text)
             v.space()
+            if k.design == .Windows { v.text("state", if on { "On" } else { "Off" }, text) }
             let at = v.spring("knob", if on { 1.0 } else { 0.0 }, motion.SNAP)
+            let room = (k.track.h - k.knob) * 0.5
             let track = v.style(ui.Style {
-                corners: .Capsule, bg: .Some(ui.Color.mix_srgb(rgb(0x1A0A12), rgb(0xB31226), at)), border_w: 1.5, border: .Some(rgb(0x7B4553)), focus_for: owner
-                pad: ui.Insets { left: 4.0 + 18.0 * at, top: 4.0, right: 0.0, bottom: 4.0 }
+                corners: .Capsule, bg: .Some(ui.Color.mix_srgb(k.off.fill, k.on.fill, at)), border_w: k.track_edge, border: .Some(ui.Color.mix_srgb(k.off.edge, k.on.edge, at)), focus_for: owner
+                pad: ui.Insets { left: room + (k.track.w - k.knob - room * 2.0) * at, top: room, right: 0.0, bottom: room }
             })
-            v.row("track", ui.Box { w: .Fixed { pt: 42.0 }, h: .Fixed { pt: 24.0 }, style: track }) { mut v =>
-                let knob = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.mix_srgb(rgb(0xA98593), ink(), at)) })
-                v.col("knob", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: knob }) { mut _v => }
+            v.row("track", ui.Box { w: .Fixed { pt: k.track.w }, h: .Fixed { pt: k.track.h }, style: track }) { mut v =>
+                let knob = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.mix_srgb(k.off.ink, k.on.ink, at)) })
+                v.col("knob", ui.Box { w: .Fixed { pt: k.knob }, h: .Fixed { pt: k.knob }, style: knob }) { mut _v => }
             }
         }
     }
@@ -106,99 +115,146 @@ fn above(mac: bool) -> f32 { if mac { BUTTONS } else { 0.0 } }
 pub fn settings_h(mac: bool) -> f32 { SETTINGS_H + above(mac) }
 
 pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
+    let k = s.skin()
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
-        wallpaper(mut v, s.art, s.win_w, s.win_h, s.win_h > settings_h(s.mac) - 4.0)
-        settings_page(s, mut v)
+        if k.design == .Dracula { wallpaper(mut v, s.art, s.win_w, s.win_h, s.win_h > settings_h(s.mac) - 4.0) }
+        else { v.rect("wall", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(k.page) }) }) }
+        settings_page(s, k, mut v)
+        // A page that is scrolled does not run under the buttons of a Mac window.
+        if k.design == .Mac { v.rect("bar", ui.Box { h: .Fixed { pt: BUTTONS + 8.0 }, style: v.style(ui.Style { bg: .Some(k.page) }) }) }
     }
 }
 
-fn settings_page(s: State, mut v: ui.View<Msg>) {
-    let root = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: EDGE + above(s.mac), right: EDGE + 6.0, bottom: BOTTOM } })
+fn settings_page(s: State, k: Skin, mut v: ui.View<Msg>) {
+    let dracula = k.design == .Dracula
+    // In a wide window the ordinary page stays in the middle.
+    let side = std.num.max(PLAIN_EDGE, (s.win_w - PLAIN_W) * 0.5)
+    let room = if dracula { ui.Insets { left: EDGE, top: EDGE, right: EDGE + 6.0, bottom: BOTTOM } } else { ui.Insets { left: side, top: EDGE, right: side, bottom: PLAIN_EDGE } }
+    let root = v.style(ui.Style { pad: ui.Insets { top: room.top + above(s.mac), ..room } })
     v.scroll("root", ui.Box { h: .Fill, style: root }) { mut v =>
         let mouths: Vec<f32> = []
-        let height = HEADER
+        let height = k.header
         for rows in SECTIONS {
-            mouths.push(height + section_height(rows) * 0.5)
-            height += section_height(rows) + GAP
+            mouths.push(height + section_height(k, rows) * 0.5)
+            height += section_height(k, rows) + k.gap
         }
-        v.stack("page", ui.Box { h: .Fixed { pt: height - GAP } }) { mut v =>
-            plumbing(mut v, height - GAP, mouths, s.focused)
-            page(s, mut v)
+        v.stack("page", ui.Box { h: .Fixed { pt: height - k.gap } }) { mut v =>
+            if dracula { plumbing(mut v, height - k.gap, mouths, s.focused) }
+            header(s, k, mut v)
+            let body = v.style(ui.Style { pad: ui.Insets { left: if dracula { TUBE_W - 3.0 } else { 0.0 }, top: k.header, right: 0.0, bottom: 0.0 } })
+            v.col("sections", ui.Box { h: .Fill, gap: k.gap, style: body }) { mut v => sections(s, k, mut v) }
         }
     }
 }
 
-fn page(s: State, mut v: ui.View<Msg>) {
+/// The crest and the name, the state of things and the way to the other look.
+fn header(s: State, k: Skin, mut v: ui.View<Msg>) {
+    let dracula = k.design == .Dracula
+    v.row("header", ui.Box { h: .Fixed { pt: k.header }, align: if dracula { .Start } else { .Center }, gap: if dracula { 16.0 } else { 12.0 } }) { mut v =>
+        if dracula { crest(mut v, s.art.crest) } else { badge(mut v, s.art.badge) }
+        v.row("words", ui.Box { h: .Fixed { pt: if dracula { CREST - 14.0 } else { k.header } }, align: .Center }) { mut v =>
+            v.col("names", ui.Box { gap: if dracula { 2.0 } else { 0.0 } }) { mut v =>
+                v.text("name", "Count Dictula", v.style(ui.Style { color: .Some(k.ink), font: if dracula { ui.Font.sized(23.0, ui.FACE_BOLD) } else { ui.Font.sized(k.size + 5.0, ui.FACE_SEMIBOLD) } }))
+                v.text("slogan", "Offline voice typing, written in Blood", v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(if dracula { k.size } else { k.small }, ui.FACE_REGULAR) }))
+            }
+        }
+        if dracula {
+            // In the bend of the ornament, one below the other.
+            v.col("side", ui.Box { w: .Fixed { pt: 200.0 }, gap: 6.0, pad: ui.Insets { left: 0.0, top: 30.0, right: 34.0, bottom: 0.0 } }) { mut v =>
+                v.row("look", ui.Box {}) { mut v => v.space(); look_button(k, mut v) }
+                v.row("state", ui.Box { h: .Fixed { pt: k.tall }, align: .Center }) { mut v => v.space(); status_or_permission(s, k, mut v) }
+            }
+        } else {
+            v.row("side", ui.Box { w: .Hug, align: .Center, gap: 12.0 }) { mut v =>
+                v.row("state", ui.Box { w: .Hug }) { mut v => status_or_permission(s, k, mut v) }
+                v.row("look", ui.Box { w: .Hug }) { mut v => look_button(k, mut v) }
+            }
+        }
+    }
+}
+
+fn look_button(k: Skin, mut v: ui.View<Msg>) {
+    button(mut v, k, "other", if k.design == .Dracula { "Use the boring design" } else { "Use the Dracula design" }, k.field, .Look)
+}
+
+/// What the Count is doing, or a button for a permission that he still needs.
+fn status_or_permission(s: State, k: Skin, mut v: ui.View<Msg>) {
+    if s.missing != 0 {
+        button(mut v, k, "ask", if (s.missing & NEEDS_MIC) != 0 { "Allow the microphone" } else { "Allow the keys" }, k.main, .Allow)
+    } else {
+        v.text("status", status(s), v.style(ui.Style { color: .Some(if s.phase == .Broken { k.broken } else { k.muted }), font: k.font() }))
+    }
+}
+
+fn sections(s: State, k: Skin, mut v: ui.View<Msg>) {
     let st = s.settings
-    v.row("header", ui.Box { h: .Fixed { pt: HEADER }, align: .Start, gap: 16.0 }) { mut v =>
-        crest(mut v, s.art.crest)
-        v.row("words", ui.Box { h: .Fixed { pt: CREST - 14.0 }, align: .Center }) { mut v =>
-            v.col("names", ui.Box { w: .Fixed { pt: 290.0 }, gap: 2.0 }) { mut v =>
-                v.text("name", "Count Dictula", v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(23.0, ui.FACE_BOLD) }))
-                v.text("slogan", "Offline voice typing, written in Blood", v.style(ui.Style { color: .Some(muted()) }))
+    section(mut v, s, k, 0) { mut v =>
+        line(mut v, k, "press", "Press, talk, press again", "") { mut v =>
+            button(mut v, k, "record", if s.recording { "Press the keys..." } else { s.shortcut.clone() }, if s.recording { k.waiting } else { k.field }, .Record)
+        }
+        line(mut v, k, "hold", "Hold and talk", "") { mut v =>
+            let labels: Vec<str> = []
+            let at: Option<u64> = .None
+            for key in hold_keys(s.mac) {
+                if key == st.hold { at = .Some(labels.len()) }
+                labels.push(hold_label(key, s.mac))
             }
-            v.space()
-            if s.missing != 0 {
-                v.row("allow", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 30.0, right: 34.0, bottom: 0.0 } }) { mut v =>
-                    plain_button(mut v, "ask", if (s.missing & NEEDS_MIC) != 0 { "Allow the microphone" } else { "Allow the keys" }, .Allow)
-                }
-            } else {
-                v.text("status", status(s), v.style(ui.Style { color: .Some(if s.phase == .Broken { rgb(0xFF6B78) } else { muted() }), pad: ui.Insets { left: 0.0, top: 34.0, right: 34.0, bottom: 0.0 } }))
-            }
+            pick_list(mut v, k, "hold", labels, at, s.menu == .Hold, 190.0, .Open(.Hold)) { i => .Hold(i) }
+        }
+        line(mut v, k, "mouse", "Mouse button to talk", "click twice, or hold") { mut v =>
+            pick_list(mut v, k, "mouse", MOUSE_LABELS, .Some(mouse_index(st.mouse)), s.menu == .Mouse, 190.0, .Open(.Mouse)) { i => .Mouse(i) }
+        }
+        line(mut v, k, "enter", "Mouse button for Enter", "") { mut v =>
+            pick_list(mut v, k, "enter", MOUSE_LABELS, .Some(mouse_index(st.enter)), s.menu == .Enter, 190.0, .Open(.Enter)) { i => .Enter(i) }
         }
     }
-    let body = v.style(ui.Style { pad: ui.Insets { left: TUBE_W - 3.0, top: HEADER, right: 0.0, bottom: 0.0 } })
-    v.col("sections", ui.Box { h: .Fill, gap: GAP, style: body }) { mut v =>
-        section(mut v, s, 0, "WAKE THE COUNT") { mut v =>
-            line(mut v, "press", "Press, talk, press again", "") { mut v =>
-                shortcut_key(mut v, s.shortcut, s.recording)
-            }
-            line(mut v, "hold", "Hold and talk", "") { mut v =>
-                let labels: Vec<str> = []
-                let at: Option<u64> = .None
-                for key in hold_keys(s.mac) {
-                    if key == st.hold { at = .Some(labels.len()) }
-                    labels.push(hold_label(key, s.mac))
-                }
-                pick_list(mut v, "hold", labels, at, s.menu == .Hold, 190.0, .Open(.Hold)) { i => .Hold(i) }
-            }
-            line(mut v, "mouse", "Mouse button to talk", "click twice, or hold") { mut v =>
-                pick_list(mut v, "mouse", MOUSE_LABELS, .Some(mouse_index(st.mouse)), s.menu == .Mouse, 190.0, .Open(.Mouse)) { i => .Mouse(i) }
-            }
-            line(mut v, "enter", "Mouse button for Enter", "") { mut v =>
-                pick_list(mut v, "enter", MOUSE_LABELS, .Some(mouse_index(st.enter)), s.menu == .Enter, 190.0, .Open(.Enter)) { i => .Enter(i) }
-            }
+    section(mut v, s, k, 1) { mut v =>
+        line(mut v, k, "mic", "Microphone", "") { mut v =>
+            pick_list(mut v, k, "mic", s.mic_names, s.mic_at, s.menu == .Mic, 330.0, .Open(.Mic)) { i => .Mic(i) }
         }
-        section(mut v, s, 1, "EARS") { mut v =>
-            line(mut v, "mic", "Microphone", "") { mut v =>
-                pick_list(mut v, "mic", s.mic_names, s.mic_at, s.menu == .Mic, 330.0, .Open(.Mic)) { i => .Mic(i) }
-            }
-            line(mut v, "language", "I speak", "one or more") { mut v =>
-                language_choice(s, mut v)
-            }
-            model_line(s, mut v)
+        line(mut v, k, "language", "I speak", "one or more") { mut v =>
+            language_choice(s, k, mut v)
         }
-        section(mut v, s, 2, "WRITING") { mut v =>
-            toggle(mut v, "paste", "Type into the window I am in", st.paste, .Paste)
-            toggle(mut v, "keep", "Leave the text on the clipboard", st.keep, .Keep)
-            line(mut v, "overlay", "While I talk, show", "") { mut v =>
-                choices(mut v, "overlay", OVERLAY_LABELS, overlay_index(st.overlay), 300.0) { i => .Overlay(i) }
-            }
-            line(mut v, "words", "My words", "") { mut v =>
-                v.field("words", "Names and terms, separated by commas", st.words, ui.FieldSpec { w: .Fixed { pt: 360.0 }, h: .Fixed { pt: 32.0 }, style: v.style(ui.Style { radius: RADIUS, bg: .Some(hollow()), border_w: 1.0, border: .Some(rim()), pad: ui.Insets.xy(11.0, 6.0) }) }) { move text => .Words(text) }
-            }
+        model_line(s, k, mut v)
+    }
+    section(mut v, s, k, 2) { mut v =>
+        toggle(mut v, k, "paste", "Type into the window I am in", st.paste, .Paste)
+        toggle(mut v, k, "keep", "Leave the text on the clipboard", st.keep, .Keep)
+        line(mut v, k, "overlay", "While I talk, show", "") { mut v =>
+            choices(mut v, k, "overlay", OVERLAY_LABELS, overlay_index(st.overlay), 300.0) { i => .Overlay(i) }
         }
-        section(mut v, s, 3, "THE CRYPT") { mut v =>
-            line(mut v, "volume", "Sounds", if st.volume == 0 { "off" } else { "${st.volume}%" }) { mut v =>
-                blood_slider(mut v, "volume", "Volume of the sounds", st.volume, 300.0, s.focused) { p => .Volume(p) }
-            }
-            toggle(mut v, "autostart", if s.mac { "Rise when I log in" } else { "Rise when Windows starts" }, s.autostart, .Autostart)
+        line(mut v, k, "words", "My words", "") { mut v =>
+            words_field(mut v, k, st.words)
         }
     }
+    section(mut v, s, k, 3) { mut v =>
+        line(mut v, k, "volume", "Sounds", if st.volume == 0 { "off" } else { "${st.volume}%" }) { mut v =>
+            slider(mut v, k, "volume", "Volume of the sounds", st.volume, 300.0, s.focused) { p => .Volume(p) }
+        }
+        toggle(mut v, k, "autostart", autostart_label(k, s.mac), s.autostart, .Autostart)
+    }
+}
+
+fn words_field(mut v: ui.View<Msg>, k: Skin, words: str) {
+    v.stack("well", ui.Box { w: .Fixed { pt: 360.0 }, h: .Fixed { pt: k.tall } }) { mut v =>
+        // Windows draws a stronger line along the bottom: here the end of a darker box behind the field.
+        let line: f32 = if k.design == .Windows { 1.0 } else { 0.0 }
+        if line > 0.0 { v.rect("line", ui.Box { h: .Fill, style: v.style(ui.Style { radius: k.radius, bg: .Some(k.rail) }) }) }
+        let look = v.style(ui.Style {
+            radius: k.radius, bg: .Some(k.well.fill), border_w: 1.0, border: .Some(k.well.edge), pressed_border: if k.design == .Dracula { .None } else { .Some(k.on.fill) }
+            font: k.font(), pad: ui.Insets.xy(11.0, k.press_pad() - 1.0)
+        })
+        v.field("words", "Names and terms, separated by commas", words, ui.FieldSpec { h: .Fixed { pt: k.tall - line }, style: look }) { move text => .Words(text) }
+    }
+}
+
+fn autostart_label(k: Skin, mac: bool) -> str {
+    if k.design == .Dracula { if mac { "Rise when I log in" } else { "Rise when Windows starts" } }
+    else { if mac { "Open at login" } else { "Open when Windows starts" } }
 }
 
 /// Languages that work now come first, then the others with the size of their download.
-fn language_choice(s: State, mut v: ui.View<Msg>) {
+fn language_choice(s: State, k: Skin, mut v: ui.View<Msg>) {
     let order: Vec<u64> = []
     let labels: Vec<str> = []
     let notes: Vec<str> = []
@@ -215,31 +271,32 @@ fn language_choice(s: State, mut v: ui.View<Msg>) {
     }
     let names: Vec<str> = []
     for i in s.picks { names.push(dictula.core.LANGUAGES[i].label.clone()) }
-    pick_several(mut v, "language", std.text.join(names, ", "), labels, notes, chosen, s.menu == .Language, 330.0, .Open(.Language)) { i => .Language(order[i]) }
+    pick_several(mut v, k, "language", std.text.join(names, ", "), labels, notes, chosen, s.menu == .Language, 330.0, .Open(.Language)) { i => .Language(order[i]) }
 }
 
 /// What the chosen languages need: nothing, a download, or a little patience.
-fn model_line(s: State, mut v: ui.View<Msg>) {
+fn model_line(s: State, k: Skin, mut v: ui.View<Msg>) {
     let missing = s.missing_model()
     let model = missing ?? dictula.core.LANGUAGES[if s.picks.is_empty() { 0 } else { s.picks[0] }].model
     let size = dictula.core.megabytes(dictula.core.MODELS[model].size)
-    v.row("model", ui.Box { h: .Fixed { pt: ROW }, align: .Center, gap: 10.0 }) { mut v =>
-        v.text("label", "Model", v.style(ui.Style { color: .Some(ink()) }))
+    v.row("model", ui.Box { h: .Fixed { pt: k.row }, align: .Center, gap: 10.0, pad: ui.Insets.xy(k.indent, 0.0) }) { mut v =>
+        v.text("label", "Model", v.style(ui.Style { color: .Some(k.ink), font: k.font() }))
         if missing.is_none() {
             v.space()
-            v.text("serves", if s.picks.len() > 1 { "TinyASR hears which one you speak" } else { "TinyASR for ${dictula.core.languages_of(model)}" }, v.style(ui.Style { color: .Some(muted()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+            v.text("serves", if s.picks.len() > 1 { "TinyASR hears which one you speak" } else { "TinyASR for ${dictula.core.languages_of(model)}" }, v.style(ui.Style { color: .Some(k.muted), font: ui.Font.sized(k.value, ui.FACE_REGULAR) }))
         } else if s.fetch_state == FETCH_RUNNING {
             v.space()
-            v.text("done", "${s.fetch_done / 1_000_000} of $size MB", v.style(ui.Style { color: .Some(muted()) }))
-            blood_bar(mut v, "bar", s.fetch_done.to_f32() / std.num.max(dictula.core.MODELS[model].size, 1).to_f32(), 200.0, s.focused)
-            round_button(mut v, "stop", "Stop the download", 0.0, 0.0, 24.0, .StopFetch) { mut c, ink => cross(mut c, 12.0, 12.0, 3.4, ink) }
+            v.text("done", "${s.fetch_done / 1_000_000} of $size MB", v.style(ui.Style { color: .Some(k.muted), font: k.font() }))
+            progress(mut v, k, "bar", s.fetch_done.to_f32() / std.num.max(dictula.core.MODELS[model].size, 1).to_f32(), 200.0, s.focused)
+            round_button(mut v, k, "stop", "Stop the download", 0.0, 0.0, 24.0, k.stop, .StopFetch) { mut c, ink => cross(mut c, 12.0, 12.0, 3.4, ink) }
         } else {
-            let link = v.style(ui.Style { color: .Some(rgb(0xE8707F)), hover_color: .Some(rgb(0xFFB3BE)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(0.0, 6.0), font: ui.Font.sized(11.5, ui.FACE_REGULAR) })
+            let link = v.style(ui.Style { color: .Some(k.link.ink), hover_color: .Some(k.link.hover), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(0.0, 6.0), font: ui.Font.sized(k.small, ui.FACE_REGULAR) })
             v.button_box("page", "TinyASR on GitHub", .Hug, .Fixed { pt: 30.0 }, link, .Page)
             v.space()
-            if s.fetch_state == FETCH_NO_CONNECTION { v.text("trouble", "No connection", v.style(ui.Style { color: .Some(rgb(0xFF8A96)) })) }
-            else if s.fetch_state != FETCH_NONE { v.text("trouble", "The file is damaged", v.style(ui.Style { color: .Some(rgb(0xFF8A96)) })) }
-            plain_button(mut v, "fetch", if s.fetch_state == FETCH_NONE { "Download $size MB" } else { "Try again" }, .Fetch)
+            let trouble = v.style(ui.Style { color: .Some(k.trouble), font: k.font() })
+            if s.fetch_state == FETCH_NO_CONNECTION { v.text("trouble", "No connection", trouble) }
+            else if s.fetch_state != FETCH_NONE { v.text("trouble", "The file is damaged", trouble) }
+            button(mut v, k, "fetch", if s.fetch_state == FETCH_NONE { "Download $size MB" } else { "Try again" }, k.main, .Fetch)
         }
     }
 }
@@ -259,22 +316,29 @@ const TEXT_X: f32 = 26.0
 /// The send button keeps the right side to itself.
 const TEXT_W: f32 = OVERLAY_W - TEXT_X - 68.0
 
+/// The card that the overlay is drawn on.
+fn Skin.overlay_style(k: Skin, mut v: ui.View<Msg>, corners: ui.CornerShape, radius: f32) -> ui.StyleId {
+    let edge_w: f32 = if k.design == .Dracula { 0.0 } else { 1.0 }
+    v.style(ui.Style { corners, radius, bg: .Some(k.overlay.fill), border_w: edge_w, border: .Some(k.overlay.edge), clip_children: true })
+}
+
 pub fn draw_overlay(s: State, mut v: ui.View<Msg>) {
-    if s.settings.overlay != .Words { draw_small(s, mut v); return }
-    let card = v.style(ui.Style { radius: 27.0, bg: .Some(overlay_card().with_alpha(0.95)), clip_children: true })
-    v.stack("card", ui.Box { h: .Fill, style: card }) { mut v =>
-        voice(mut v, s.voice, OVERLAY_W, OVERLAY_H)
-        artery(mut v, s.flow, OVERLAY_W, OVERLAY_H, 23.0, 3)
-        spoken(s, mut v)
-        header(s, mut v)
+    let k = s.skin()
+    if s.settings.overlay != .Words { draw_small(s, k, mut v); return }
+    let radius: f32 = match k.design { .Dracula => 27.0, .Windows => 8.0, .Mac => 18.0 }
+    v.stack("card", ui.Box { h: .Fill, style: k.overlay_style(mut v, .Rounded, radius) }) { mut v =>
+        voice(mut v, k, s.voice, OVERLAY_W, OVERLAY_H)
+        if k.design == .Dracula { artery(mut v, s.flow, OVERLAY_W, OVERLAY_H, 23.0, 3) }
+        spoken(s, k, mut v)
+        overlay_header(s, k, mut v)
         if s.phase == .Listening {
-            round_button(mut v, "write", "Write it", OVERLAY_W - 52.0, OVERLAY_H - 52.0, 38.0, .Write) { mut c, ink => paper_plane(mut c, 18.2, 19.4, 0.86, ink) }
+            round_button(mut v, k, "write", "Write it", OVERLAY_W - 52.0, OVERLAY_H - 52.0, 38.0, k.round, .Write) { mut c, ink => paper_plane(mut c, 18.2, 19.4, 0.86, ink) }
         }
     }
 }
 
 /// The last three lines. Older ones float up and fade. A word lights up as it appears.
-fn spoken(s: State, mut v: ui.View<Msg>) {
+fn spoken(s: State, k: Skin, mut v: ui.View<Msg>) {
     let font = ui.Font.sized(16.5, ui.FACE_REGULAR)
     let notice = s.notice_until_ms > 0
     let empty = !notice && s.text.is_empty()
@@ -288,29 +352,32 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
     // Above the three lines there is room for two more, where they fade.
     let top = OVERLAY_H - 18.0 - LINE_H * 3.0 - up * LINE_H
     let now = now_ms()
+    let dracula = k.design == .Dracula
     for i in 0..words.len() {
         let w = words[i]
         let y = 2.0 + w.line.to_f32() - up
         if y < 0.75 { continue }
         let faded = std.num.min((y - 0.75) / 1.25, 1.0)
+        // Dark letters on a light card vanish much sooner than light ones in the dark.
+        let left = if k.theme is .Light { std.f32.sqrt(faded) } else { faded * faded }
         let shown = if notice || empty { 1.0 } else { s.glow.shown(i, now) }
         let heat = if notice || empty { 0.0 } else { s.glow.heat(i, now) }
         let lead = if heat > 0.0 { s.glow.lead(i, now) } else { 0.0 }
         let line_y = top + w.line.to_f32() * LINE_H
         let x = TEXT_X + if leftward { TEXT_W - w.x - w.width } else { w.x }
-        if heat > 0.0 { haze(mut v, "haze$i", x, line_y + LINE_H * 0.5 + 1.0, w.width, heat * faded, lead, OVERLAY_W, OVERLAY_H) }
+        if heat > 0.0 && dracula { haze(mut v, "haze$i", x, line_y + LINE_H * 0.5 + 1.0, w.width, heat * faded, lead, OVERLAY_W, OVERLAY_H) }
         let word = text[w.from..w.to]
         // Pale copies all around the letters blur into a glow of their own shape.
-        if heat > 0.02 {
+        if heat > 0.02 && dracula {
             let glow = v.style(ui.Style { color: .Some(rgb(0xFFFFFF).with_alpha((0.15 + 0.07 * lead) * heat * faded)), font })
-            for k in 0..8u64 {
-                let turn = k.to_f32() * 0.7853982
-                let out = (if k % 2 == 0 { 2.0 } else { 1.2 }) * (1.0 - 0.45 * lead)
-                word_at(mut v, "glow$i.$k", word, leftward, font, x + std.f32.cos(turn) * out, line_y + std.f32.sin(turn) * out, glow)
+            for n in 0..8u64 {
+                let turn = n.to_f32() * 0.7853982
+                let out = (if n % 2 == 0 { 2.0 } else { 1.2 }) * (1.0 - 0.45 * lead)
+                word_at(mut v, "glow$i.$n", word, leftward, font, x + std.f32.cos(turn) * out, line_y + std.f32.sin(turn) * out, glow)
             }
         }
-        let color = if empty { muted() } else { ui.Color.mix_srgb(rgb(0xDCCBD1), rgb(0xFFFFFF), std.f32.sqrt(heat)) }
-        word_at(mut v, "word$i", word, leftward, font, x, line_y, v.style(ui.Style { color: .Some(color), font, opacity: faded * faded * shown }))
+        let color = if empty { k.muted } else { ui.Color.mix_srgb(k.overlay.ink, k.fresh, if dracula { std.f32.sqrt(heat) } else { heat }) }
+        word_at(mut v, "word$i", word, leftward, font, x, line_y, v.style(ui.Style { color: .Some(color), font, opacity: left * shown }))
     }
 }
 
@@ -338,55 +405,58 @@ fn piece_at(mut v: ui.View<Msg>, key: str, word: str, x: f32, y: f32, look: ui.S
 }
 
 /// Only the voice: a cross, moving bars and a paper plane.
-fn draw_small(s: State, mut v: ui.View<Msg>) {
+fn draw_small(s: State, k: Skin, mut v: ui.View<Msg>) {
     let size = s.overlay_size()
-    let card = v.style(ui.Style { corners: .Capsule, bg: .Some(overlay_card().with_alpha(0.95)), clip_children: true })
-    v.stack("card", ui.Box { h: .Fill, style: card }) { mut v =>
-        artery(mut v, s.flow, size.w, size.h, size.h * 0.5 - 4.0, 1)
+    let corners: ui.CornerShape = if k.design == .Windows { .Rounded } else { .Capsule }
+    v.stack("card", ui.Box { h: .Fill, style: k.overlay_style(mut v, corners, 8.0) }) { mut v =>
+        if k.design == .Dracula { artery(mut v, s.flow, size.w, size.h, size.h * 0.5 - 4.0, 1) }
         if s.notice_until_ms > 0 {
             v.row("notice", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                v.text("text", s.notice, v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(13.5, ui.FACE_REGULAR) }))
+                v.text("text", s.notice, v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(13.5, ui.FACE_REGULAR) }))
             }
         } else {
-            small_voice(mut v, s.voice, s.phase == .Writing, s.flow, 42.0, size.w - 84.0, size.h)
+            small_voice(mut v, k, s.voice, s.phase == .Writing, s.flow, 42.0, size.w - 84.0, size.h)
             if s.phase == .Listening {
-                round_button(mut v, "cancel", "Cancel", 9.0, 8.0, 24.0, .Cancel) { mut c, ink => cross(mut c, 12.0, 12.0, 3.4, ink) }
-                round_button(mut v, "write", "Write it", size.w - 34.0, 7.0, 26.0, .Write) { mut c, ink => paper_plane(mut c, 12.6, 13.2, 0.6, ink) }
+                round_button(mut v, k, "cancel", "Cancel", 9.0, 8.0, 24.0, k.stop, .Cancel) { mut c, ink => cross(mut c, 12.0, 12.0, 3.4, ink) }
+                round_button(mut v, k, "write", "Write it", size.w - 34.0, 7.0, 26.0, k.round, .Write) { mut c, ink => paper_plane(mut c, 12.6, 13.2, 0.6, ink) }
             }
         }
     }
 }
 
-/// A round button at `x`, `y`, faint until the mouse is on it.
-fn round_button(mut v: ui.View<Msg>, key: str, label: str, x: f32, y: f32, size: f32, move msg: Msg, picture: |mut ui.canvas.Ctx, ui.Color| -> ()) {
+/// A round button at `x`, `y`. The Count's are faint until the mouse is on them.
+fn round_button(mut v: ui.View<Msg>, k: Skin, key: str, label: str, x: f32, y: f32, size: f32, paint: Paint, move msg: Msg, picture: |mut ui.canvas.Ctx, ui.Color| -> ()) {
     v.col(key, ui.Box { w: .Hug, h: .Fixed { pt: y + size }, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.stack("round", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } }) { mut v =>
             let on = v.hovered() == v.scope_id().child("button")
             let near = v.spring("near", if on { 1.0 } else { 0.0 }, motion.SNAP)
-            let disc = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(0xD3142A).with_alpha(0.16 + 0.84 * near)), pad: ui.Insets.zero() })
+            let disc = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.mix_srgb(paint.fill, paint.hover, near)), pad: ui.Insets.zero() })
             v.button_box("button", "", .Fill, .Fill, disc, move msg)
             v.describe_label(label)
-            v.canvas("picture", ui.Size.new(size, size)) { mut c, _ => picture(mut c, rgb(0xFFFFFF).with_alpha(0.42 + 0.58 * near)) }
+            let faint: f32 = if k.design == .Dracula { 0.42 } else { 1.0 }
+            v.canvas("picture", ui.Size.new(size, size)) { mut c, _ => picture(mut c, paint.ink.with_alpha(faint + (1.0 - faint) * near)) }
         }
     }
 }
 
-/// A beating drop on the left, the time and a cross on the right.
-fn header(s: State, mut v: ui.View<Msg>) {
+/// A beating drop or dot on the left, the time and a cross on the right.
+fn overlay_header(s: State, k: Skin, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { pad: ui.Insets { left: TEXT_X - 2.0, top: 13.0, right: 16.0, bottom: 0.0 } })
     v.row("header", ui.Box { h: .Fixed { pt: 39.0 }, align: .Center, gap: 10.0, style: bar }) { mut v =>
         let beat = 0.5 + 0.5 * std.f32.sin(s.flow * 4.0)
-        let color = if s.phase == .Writing { rgb(0x8F7526) } else { ui.Color.mix_srgb(rgb(0x6A0F1E), rgb(0xB32436), beat) }
-        v.canvas("drop", ui.Size.new(14.0, 20.0)) { mut c, _ => blood_drop(mut c, 7.0, 12.0, 5.0, color) }
+        v.canvas("drop", ui.Size.new(14.0, 20.0)) { mut c, _ =>
+            if k.design == .Dracula { blood_drop(mut c, 7.0, 12.0, 5.0, if s.phase == .Writing { rgb(0x8F7526) } else { ui.Color.mix_srgb(rgb(0x6A0F1E), rgb(0xB32436), beat) }) }
+            else { disc(mut c, 7.0, 10.0, 4.5, if s.phase == .Writing { k.muted } else { ui.Color.mix_srgb(k.quiet, k.loud, beat) }) }
+        }
         v.space()
         if s.phase == .Listening {
-            v.text("time", dictula.core.clock(now_ms() - s.started_ms), v.style(ui.Style { color: .Some(muted()), font: ui.Font { size_pt: 12.5, tabular_digits: true } }))
+            v.text("time", dictula.core.clock(now_ms() - s.started_ms), v.style(ui.Style { color: .Some(k.muted), font: ui.Font { size_pt: 12.5, tabular_digits: true } }))
         }
         v.stack("close", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 } }) { mut v =>
-            let round = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(0x4A1626).with_alpha(0.8)), hover_bg: .Some(rgb(0xA30D20)), pad: ui.Insets.zero() })
+            let round = v.style(ui.Style { corners: .Circle, bg: .Some(k.close.fill), hover_bg: .Some(k.close.hover), pad: ui.Insets.zero() })
             v.button_box("cancel", "", .Fill, .Fill, round, .Cancel)
             v.describe_label("Cancel")
-            v.canvas("cross", ui.Size.new(24.0, 24.0)) { mut c, _ => cross(mut c, 12.0, 12.0, 3.6, ink()) }
+            v.canvas("cross", ui.Size.new(24.0, 24.0)) { mut c, _ => cross(mut c, 12.0, 12.0, 3.6, k.close.ink) }
         }
     }
 }

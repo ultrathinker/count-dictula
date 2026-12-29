@@ -1081,3 +1081,19 @@ static double clock_seconds(void) {
 }
 
 uint64_t dictula_clock_function(void) { return (uint64_t)(uintptr_t)clock_seconds; }
+
+/* A change reaches the windows as WM_SETTINGCHANGE, which wakes them. */
+uint32_t dictula_system_look(void) {
+    DWORD light = 1, bytes = sizeof light;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &bytes);
+    /* Eight shades of the user's colour, 4 bytes each, from light to dark. Windows itself uses the
+     * second in the dark and the fifth in the light. */
+    BYTE shades[32];
+    DWORD size = sizeof shades;
+    uint32_t accent = light ? 0x0067C0 : 0x4CC2FF;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", L"AccentPalette", RRF_RT_REG_BINARY, NULL, shades, &size) == ERROR_SUCCESS && size == sizeof shades) {
+        const BYTE *shade = shades + (light ? 4 : 1) * 4;
+        accent = (uint32_t)shade[0] << 16 | (uint32_t)shade[1] << 8 | shade[2];
+    }
+    return (light ? 1u << 24 : 0u) | accent;
+}

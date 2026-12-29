@@ -30,6 +30,8 @@ pub enum Msg {
     Autostart
     /// Ask the system for a permission that is missing.
     Allow
+    /// Change to the other look.
+    Look
     /// The cross on the overlay, and the paper plane.
     Cancel
     Write
@@ -45,6 +47,8 @@ pub struct State {
     /// The shortcut as text.
     shortcut: str = ""
     mac: bool = false
+    /// How the system's own windows look: see `Host.system_look`.
+    system: u32 = 0
     /// What the user still has to allow in the system's settings.
     missing: u32 = 0
     allow: bool = false
@@ -106,8 +110,9 @@ fn State.overlay_size(s: State) -> ui.Size {
 }
 
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let theme = s.skin().theme
     if s.settings_open {
-        sh.window(.Settings, "Count Dictula", SETTINGS_W, s.window_h)
+        sh.window_with(.Settings, "Count Dictula", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size.new(SETTINGS_W, s.window_h) }, theme })
         sh.on_close(.CloseSettings)
         sh.on_change { w => .Window { info: w } }
     }
@@ -119,6 +124,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
                 // A Mac counts from the bottom, to the lower edge of the window.
                 origin: .Some(ui.app.Point { x: s.overlay_x - size.w * 0.5, y: s.overlay_y - if s.mac { 0.0 } else { size.h } })
             }
+            theme
         })
     }
 }
@@ -167,6 +173,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Volume { percent } => s.settings.volume = percent
         .Autostart => s.autostart = !s.autostart
         .Allow => s.allow = true
+        .Look => s.settings.look = if s.settings.look == .Dracula { .Plain } else { .Dracula }
         .Cancel => s.cancel = true
         .Write => s.write = true
     }
@@ -287,6 +294,7 @@ fn refresh(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mute
     }
     s.fetch_state = fetched
     s.missing = Host.permissions_missing()
+    s.system = Host.system_look()
     s.fetch_done = Host.fetch_done()
     let was = s.phase
     let news = false
@@ -339,22 +347,32 @@ fn load_art(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut of: (u64, u64)) ne
     let wanted = (r.window_handle(.Settings), std.f32.round(info.scale * 100.0).to_u64())
     if of == wanted || wanted.1 == 0 { return }
     of = wanted
-    let scale = info.scale
     let _ = r.with_window(.Settings) { mut w =>
-        let old = [s.art.crest, s.art.damask, s.art.corners[0], s.art.corners[1]]
+        let old = [s.art.crest, s.art.badge, s.art.damask, s.art.corners[0], s.art.corners[1]]
         for image in old { if !image.is_none() { w.release_image(image) } }
-        let crest = pixels(CREST, scale)
-        let rgba = Vec.filled<u8>(crest.to_u64() * crest.to_u64() * 4, 0)
-        if Host.crest(mut rgba, crest) > 0 { s.art.crest = w.upload_image(rgba, crest.to_u64(), crest.to_u64()) }
-        s.art.damask = ornament(mut w, DAMASK, 0xB85A58, 0, pixels(DAMASK_W, scale), pixels(DAMASK_H, scale))
-        let large = pixels(WINDOW_CORNER, scale)
-        s.art.corners[0] = ornament(mut w, CORNER, 0x9C5565, 1, large, large)
-        s.art.corners[1] = ornament(mut w, CORNER, 0x9C5565, 2, large, large)
+        s.art = draw_art(mut w, info.scale)
     }
     r.invalidate(.Settings)
 }
 
+/// The pictures for both looks, so that the window can change at once.
+fn draw_art(mut w: ui.Window, scale: f32) -> Art needs { Host, ui.WindowHost } {
+    let large = pixels(WINDOW_CORNER, scale)
+    Art {
+        crest: shield(mut w, pixels(CREST, scale))
+        badge: shield(mut w, pixels(BADGE, scale))
+        damask: ornament(mut w, DAMASK, 0xB85A58, 0, pixels(DAMASK_W, scale), pixels(DAMASK_H, scale))
+        corners: [ornament(mut w, CORNER, 0x9C5565, 1, large, large), ornament(mut w, CORNER, 0x9C5565, 2, large, large)]
+    }
+}
+
 fn pixels(points: f32, scale: f32) -> u32 { std.f32.round(points * scale).to_u32() }
+
+fn shield(mut w: ui.Window, size: u32) -> ui.ImageId needs { Host, ui.WindowHost } {
+    let rgba = Vec.filled<u8>(size.to_u64() * size.to_u64() * 4, 0)
+    if Host.crest(mut rgba, size) == 0 { return ui.ImageId.none() }
+    w.upload_image(rgba, size.to_u64(), size.to_u64())
+}
 
 fn ornament(mut w: ui.Window, which: u32, color: u32, flip: u32, width: u32, height: u32) -> ui.ImageId needs { Host, ui.WindowHost } {
     let rgba = Vec.filled<u8>(width.to_u64() * height.to_u64() * 4, 0)
@@ -493,7 +511,7 @@ pub fn main() -> u8 {
         }
         let saved = std.sys.Fs.read_text(file) ?? ""
         let mac = Host.is_mac() != 0
-        let state = State { settings: dictula.core.Settings.parse(saved, mac), mac }
+        let state = State { settings: dictula.core.Settings.parse(saved, mac), mac, system: Host.system_look() }
         if Host.at_login() != 0 { in_tray = true }
         let missing = Host.permissions_missing() != 0
         for i in places(state.settings) { if model_file(folders, dictula.core.LANGUAGES[i].model).is_none() { missing = true } }

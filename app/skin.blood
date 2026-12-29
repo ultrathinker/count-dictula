@@ -1,0 +1,128 @@
+/// What differs between the looks: colours and sizes. The windows are built the same way in all of them.
+namespace dictula
+
+/// The crypt of the Count, or the settings of the system that the program runs on.
+@derive(Copy, Eq, Show)
+pub enum Design { Dracula, Windows, Mac }
+
+/// The colours of one thing: also under the mouse, of the line around it and of what is on it.
+@derive(Copy)
+pub struct Paint {
+    fill: ui.Color = ui.Color.clear()
+    hover: ui.Color = ui.Color.clear()
+    edge: ui.Color = ui.Color.clear()
+    ink: ui.Color = ui.Color.clear()
+}
+
+pub struct Skin {
+    design: Design
+    theme: ui.tokens.Theme
+    /// Behind everything, and behind the lines of a section. The Count has pictures there instead.
+    page: ui.Color = ui.Color.clear()
+    card: Paint = Paint {}
+    ink: ui.Color
+    muted: ui.Color
+    link: Paint
+    /// Titles of sections, a failed download, and "Cannot listen".
+    title: ui.Color
+    trouble: ui.Color
+    broken: ui.Color
+
+    /// Sizes of the text, of notes beside it, of a value nobody can change, and of the titles.
+    size: f32
+    small: f32
+    value: f32
+    heading: f32
+
+    /// Heights of the header, of the title of a section and of a line, and the room between lines.
+    header: f32
+    head: f32
+    row: f32
+    between: f32
+    /// Room at both ends of a line.
+    indent: f32
+    /// Room above and below the lines of a section, and between two sections.
+    pad: f32
+    gap: f32
+
+    /// Things to press, to write into, the button that matters most, and the key that waits for a new shortcut.
+    tall: f32
+    radius: f32
+    field: Paint
+    well: Paint
+    main: Paint
+    waiting: Paint
+    /// An open list: `hover` and `ink` are for the line under the mouse.
+    menu: Paint
+    chosen: ui.Color
+    /// Choices side by side, and the one that is chosen.
+    choices: Paint
+    choice: Paint
+    /// A switch: its size, that of the knob, and the colours. The ink is the knob's.
+    track: ui.Size
+    knob: f32
+    track_edge: f32
+    off: Paint
+    on: Paint
+    /// The empty part of a slider or a download.
+    rail: ui.Color = ui.Color.clear()
+
+    /// The overlay, a word that has just appeared on it, and the voice behind the words and on its own.
+    overlay: Paint
+    fresh: ui.Color
+    voice: ui.Color
+    quiet: ui.Color
+    loud: ui.Color
+    close: Paint
+    /// Round buttons: the paper plane, and those that stop something.
+    round: Paint
+    stop: Paint
+}
+
+/// Most of the text.
+fn Skin.font(k: Skin) -> ui.Font { ui.Font.sized(k.size, ui.FACE_REGULAR) }
+
+/// The line around the control `key` while it has the keyboard, but not while the mouse presses it.
+/// The Count makes it a little lighter instead.
+fn Skin.focus(k: Skin, mut v: ui.View<Msg>, key: str) -> Option<ui.Color> {
+    if k.design == .Dracula || v.hovered() == v.scope_id().child(key) { return .None }
+    .Some(if k.design == .Windows { k.ink } else { k.on.fill })
+}
+
+/// The look that the user chose, in the colours the system has now.
+pub fn State.skin(s: State) -> Skin {
+    if s.settings.look == .Dracula { return dracula() }
+    let light = (s.system >> 24) != 0
+    let accent = rgb(s.system & 0xFFFFFF)
+    if s.mac { mac_skin(light, accent) } else { windows_skin(light, accent) }
+}
+
+fn dracula() -> Skin {
+    let ink = rgb(0xF6ECEF)
+    let muted = rgb(0xBC9FAC)
+    let hollow = rgb(0x16060B).with_alpha(0.62)
+    let rim = rgb(0x8C4F5E).with_alpha(0.55)
+    let round = Paint { fill: rgb(0xD3142A).with_alpha(0.16), hover: rgb(0xD3142A), ink: rgb(0xFFFFFF) }
+    Skin {
+        design: .Dracula, theme: .Dark, ink, muted, title: rgb(0xE8707F), trouble: rgb(0xFF8A96), broken: rgb(0xFF6B78)
+        link: Paint { ink: rgb(0xE8707F), hover: rgb(0xFFB3BE) }
+        size: 13.0, small: 11.5, value: 12.0, heading: 12.5
+        header: HEADER, head: HEAD, row: ROW, between: 0.0, indent: 22.0, pad: PAD, gap: GAP
+        tall: 32.0, radius: 7.0
+        field: Paint { fill: hollow, hover: rgb(0x3A1620).with_alpha(0.8), edge: rim, ink }
+        well: Paint { fill: hollow, edge: rim }
+        main: Paint { fill: rgb(0x8E1325), hover: rgb(0xB5172D), edge: rgb(0xC25A6C).with_alpha(0.7), ink }
+        waiting: Paint { fill: rgb(0xA31327), hover: rgb(0xB5172D), edge: rgb(0xE0667A), ink }
+        menu: Paint { fill: rgb(0x260D14), hover: rgb(0x74303F), edge: rgb(0x7A4452), ink }
+        chosen: rgb(0x5E2431)
+        choices: Paint { fill: hollow, edge: rim.scale_alpha(0.7), ink: muted }
+        choice: Paint { fill: rgb(0x6A3340).with_alpha(0.8), edge: rgb(0xA9697A).with_alpha(0.6), ink }
+        track: ui.Size.new(42.0, 24.0), knob: 16.0, track_edge: 1.5
+        off: Paint { fill: rgb(0x1A0A12), edge: rgb(0x7B4553), ink: rgb(0xA98593) }
+        on: Paint { fill: rgb(0xB31226), edge: rgb(0x7B4553), ink }
+        overlay: Paint { fill: overlay_card().with_alpha(0.95), ink: rgb(0xDCCBD1) }
+        fresh: rgb(0xFFFFFF), voice: rgb(0xE11D2E).with_alpha(0.07), quiet: rgb(0xA0182A), loud: rgb(0xF0475A)
+        close: Paint { fill: rgb(0x4A1626).with_alpha(0.8), hover: rgb(0xA30D20), ink }
+        round, stop: round
+    }
+}
