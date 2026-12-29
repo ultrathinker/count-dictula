@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 ### Added
 
 - A second look for the settings and the overlay, like the settings of Windows 11 or macOS, light or dark
@@ -16,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Command + Q, logging out and shutting down close the program on a Mac with a window open
 - Right Alt works as the hold key on keyboards with AltGr, and Enter writes the text while it is held
 - The keys keep working if Windows is slow to answer, and after sleep
+- The overlay goes as soon as the words are written
 - Your words stay on the clipboard if they could not be typed
 - Large pictures survive on the clipboard while the text is written
 - The mouse button for Enter presses it even if nothing was said
@@ -42,6 +45,7 @@ The first release.
 - An overlay with the words, only the voice, or none
 - An installer that needs no administrator rights
 
-[Unreleased]: https://github.com/ultrathinker/count-dictula/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ultrathinker/count-dictula/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ultrathinker/count-dictula/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ultrathinker/count-dictula/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ultrathinker/count-dictula/releases/tag/v0.1.0

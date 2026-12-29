@@ -34,7 +34,8 @@ you are still talking. Everything runs on your own processor: no cloud, no accou
 - **Out of the way.** He lives in the tray, or in the menu bar of a Mac. The overlay can show the words, only your voice, or nothing.
 
 <p align="center">
-  <img src="docs/screenshots/settings.webp" width="560" alt="The settings window">
+  <img src="docs/screenshots/settings.webp" width="400" alt="The settings window in the crypt of the Count">
+  <img src="docs/screenshots/settings-plain.webp" width="400" alt="The same settings in the plain look">
 </p>
 
 ## Install on Windows

@@ -67,6 +67,8 @@ fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, board: std
     } else {
         let cue = if how != .Finish { dictula.core.Cue.Send } else { dictula.core.Cue.Stop }
         Host.play(cue.samples(settings.volume), dictula.core.RATE)
+        // The overlay goes as the words arrive, not when the clipboard has its old contents back.
+        set_phase(board, .Ready)
         let pasted = now_ms()
         let sent = Host.deliver(text.trim(), if settings.paste { 1 } else { 0 }, if settings.keep || !settings.paste { 1 } else { 0 })
         written = if sent == 0 && settings.paste { .Some(pasted) } else { .None }
