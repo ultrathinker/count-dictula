@@ -7,7 +7,7 @@ $trial = Join-Path $root 'build\trial'
 New-Item -ItemType Directory -Force $trial | Out-Null
 $settings = Join-Path $trial 'settings.json'
 $wav = Join-Path $trial 'sentence.wav'
-Add-Type -AssemblyName System.Windows.Forms, System.Speech
+Add-Type -AssemblyName System.Windows.Forms, System.Speech, System.Drawing
 Add-Type -Namespace Trial -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
@@ -15,10 +15,21 @@ Add-Type -Namespace Trial -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string name, string title);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr window);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern bool ClientToScreen(System.IntPtr window, ref System.Drawing.Point point);
+[DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr window, out System.Drawing.Rectangle size);
 [DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
-'@
+'@ -ReferencedAssemblies System.Drawing
 
-function Assert($ok, $what) { if (-not $ok) { throw "FAILED: $what" }; "ok: $what" }
+function Save-Picture($name) {
+    $all = [Windows.Forms.SystemInformation]::VirtualScreen
+    $picture = New-Object Drawing.Bitmap $all.Width, $all.Height
+    $canvas = [Drawing.Graphics]::FromImage($picture)
+    $canvas.CopyFromScreen($all.Location, [Drawing.Point]::Empty, $all.Size)
+    $picture.Save((Join-Path $trial "$name.png"))
+    $canvas.Dispose(); $picture.Dispose()
+}
+function Assert($ok, $what) { if (-not $ok) { Save-Picture 'failed'; throw "FAILED: $what" }; "ok: $what" }
 function Wait-For([scriptblock]$done, [int]$seconds) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while ($watch.Elapsed.TotalSeconds -lt $seconds) {
@@ -37,6 +48,18 @@ function Press([byte[]]$keys) {
 function Send-Session([int]$what) {
     $window = [Trial.Win]::FindWindowW('CountDictulaHost', 'Count Dictula on trial')
     [Trial.Win]::PostMessageW($window, 0x2B1, [IntPtr]$what, [IntPtr]::Zero) | Out-Null
+}
+# Presses the button at the top of the settings that changes the look.
+function Click-Look {
+    $window = [Trial.Win]::FindWindowW('BloodUiWindowClass', 'Count Dictula')
+    $size = New-Object Drawing.Rectangle
+    [Trial.Win]::GetClientRect($window, [ref]$size) | Out-Null
+    $at = New-Object Drawing.Point ($size.Width - 110), 58
+    [Trial.Win]::ClientToScreen($window, [ref]$at) | Out-Null
+    [Trial.Win]::SetCursorPos($at.X, $at.Y) | Out-Null
+    Start-Sleep -Milliseconds 100
+    [Trial.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [Trial.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 function Click-Forward {
     [Trial.Win]::mouse_event(0x80, 0, 0, 2, [UIntPtr]::Zero)
@@ -141,13 +164,28 @@ try {
     Press 0x1B
 
     # Without --tray and without settings, as at the very first start.
+    $form.Hide()
     $first = Join-Path $trial 'first\settings.json'
     New-Item -ItemType Directory -Force (Split-Path $first) | Out-Null
     if (Test-Path $first) { Clear-Content $first }
     $other = Start-Process $Exe -ArgumentList '--settings', "`"$first`"", '--microphone', "`"$wav`"" -PassThru
-    $saved = Wait-For { (Test-Path $first) -and (Get-Content -Raw $first) -match 'shortcut' } 10
-    Stop-Process -Id $other.Id -Force
-    Assert $saved 'the first start leaves settings behind'
+    try {
+        Assert (Wait-For { (Test-Path $first) -and (Get-Content -Raw $first) -match 'shortcut' } 10) 'the first start leaves settings behind'
+        Wait-For { $false } 2 | Out-Null
+        Save-Picture 'settings'
+        Click-Look
+        Assert (Wait-For { (Get-Content -Raw $first) -match '"look":\s*"Plain"' } 5) 'the button changes to the plain look'
+        Wait-For { $false } 1 | Out-Null
+        Save-Picture 'settings-plain'
+        Press 0x11, 0x12, 0x20
+        Assert (Wait-For { Listening } 5) 'it listens in the plain look, too'
+        Wait-For { $false } 3 | Out-Null
+        Save-Picture 'listening-plain'
+        Press 0x1B
+        Wait-For { $false } 1 | Out-Null
+        Click-Look
+        Assert (Wait-For { (Get-Content -Raw $first) -match '"look":\s*"Dracula"' } 5) 'and back again'
+    } finally { Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue }
 } finally {
     $form.Close()
     Stop-Process -Id $count.Id -Force -ErrorAction SilentlyContinue

@@ -40,6 +40,8 @@ static void check(bool ok, NSString *what) {
     fflush(stdout);
     if (ok) return;
     picture(@"failed.png");
+    /* What the program is busy with. */
+    [[NSTask launchedTaskWithLaunchPath:@"/usr/bin/sample" arguments:@[ @(g_count.processIdentifier).stringValue, @"1", @"-file", [g_folder stringByAppendingPathComponent:@"failed.txt"] ]] waitUntilExit];
     [g_count terminate];
     exit(1);
 }
@@ -81,6 +83,40 @@ static void press_shortcut(void) { /* Control + Option + F9 */
     post(kVK_Control, false, 0);
 }
 
+static void press_first_shortcut(void) { /* Control + Shift + Space */
+    const CGEventFlags control = kCGEventFlagMaskControl | 0x1, shift = kCGEventFlagMaskShift | 0x2;
+    post(kVK_Control, true, control);
+    post(kVK_Shift, true, control | shift);
+    post(kVK_Space, true, control | shift);
+    post(kVK_Space, false, control | shift);
+    post(kVK_Shift, false, control);
+    post(kVK_Control, false, 0);
+}
+
+/* Presses the button at the top of the settings that changes the look. */
+static void click_look(void) {
+    NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+    for (NSDictionary *window in windows) {
+        CGRect bounds;
+        CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(__bridge id)kCGWindowBounds], &bounds);
+        if ([window[(__bridge id)kCGWindowOwnerPID] intValue] != g_count.processIdentifier || bounds.size.width < 600) continue;
+        CGPoint at = {CGRectGetMaxX(bounds) - 110, CGRectGetMinY(bounds) + 74};
+        CGEventType const steps[] = {kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp};
+        for (int i = 0; i < 3; i++) {
+            CGEventRef event = CGEventCreateMouseEvent(NULL, steps[i], at, kCGMouseButtonLeft);
+            CGEventPost(kCGHIDEventTap, event);
+            CFRelease(event);
+            usleep(60000);
+        }
+        return;
+    }
+}
+
+static bool file_says(NSString *path, NSString *what) {
+    NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    return [[text stringByReplacingOccurrencesOfString:@" " withString:@""] containsString:what];
+}
+
 static void click_forward(void) {
     CGPoint at = {300, 300};
     for (int down = 1; down >= 0; down--) {
@@ -90,17 +126,19 @@ static void click_forward(void) {
     }
 }
 
-/* Whether the program shows its overlay, the only window it has at that height. */
-static bool listening(void) {
+/* Whether the program shows its overlay, or its settings, which are much taller. */
+static bool shows(bool settings) {
     NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
     for (NSDictionary *window in windows) {
         if ([window[(__bridge id)kCGWindowOwnerPID] intValue] != g_count.processIdentifier) continue;
         CGRect bounds;
         CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(__bridge id)kCGWindowBounds], &bounds);
-        if (bounds.size.width > 150) return true;
+        if (bounds.size.width > 150 && (bounds.size.height > 300) == settings) return true;
     }
     return false;
 }
+
+static bool listening(void) { return shows(false); }
 
 static bool written(void) { return [g_text.string containsString:@"write down every word"]; }
 
@@ -145,7 +183,10 @@ int main(int argc, const char *argv[]) {
         rest(1);
         check(g_enters == 0, @"Enter itself does not reach the window");
         check([[NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"something from before"], @"the clipboard has its old contents");
-        check(!listening(), @"the overlay is gone");
+        NSDate *since = NSDate.date;
+        bool gone = wait_for(5, ^{ return (bool)!listening(); });
+        printf("the overlay went %.2f seconds later\n", 1 - since.timeIntervalSinceNow);
+        check(gone && since.timeIntervalSinceNow > -0.5, @"the overlay is gone");
 
         g_text.string = @"";
         press_shortcut();
@@ -216,10 +257,24 @@ int main(int argc, const char *argv[]) {
         g_count.arguments = @[ @"--settings", first, @"--microphone", recording ];
         [g_count launch];
         [window orderOut:nil];
-        check(wait_for(10, ^{ return listening(); }), @"the settings window opens");
+        check(wait_for(10, ^{ return shows(true); }), @"the settings window opens");
         rest(3);
         picture(@"settings.png");
         check([[NSString stringWithContentsOfFile:first encoding:NSUTF8StringEncoding error:nil] containsString:@"shortcut"], @"the first start leaves settings behind");
+        click_look();
+        check(wait_for(5, ^{ return file_says(first, @"\"look\":\"Plain\""); }), @"the button changes to the plain look");
+        rest(1);
+        picture(@"settings-plain.png");
+        press_first_shortcut();
+        check(wait_for(5, ^{ return listening(); }), @"it listens in the plain look, too");
+        rest(2.5);
+        picture(@"listening-plain.png");
+        press(kVK_Escape);
+        rest(1);
+        click_look();
+        check(wait_for(5, ^{ return file_says(first, @"\"look\":\"Dracula\""); }), @"and back again");
+        rest(1);
+        picture(@"settings-again.png");
         [[NSRunningApplication runningApplicationWithProcessIdentifier:g_count.processIdentifier] terminate];
         check(wait_for(10, ^{ return (bool)!g_count.running; }), @"it quits when macOS asks, with the settings open");
     }

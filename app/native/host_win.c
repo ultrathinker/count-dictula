@@ -174,15 +174,13 @@ static bool works_alone(DWORD vk) {
 }
 
 static void send_key(INPUT *input, WORD vk, bool up);
+enum { UNASSIGNED = 0xE8 }; /* a key that no keyboard has */
 
 /* A window opens its menu when Alt is pressed and released alone; an unused key in between stops that. */
 static void tap_nothing(void) {
-    INPUT keys[2] = {{.type = INPUT_KEYBOARD}, {.type = INPUT_KEYBOARD}};
-    for (int i = 0; i < 2; i++) {
-        keys[i].ki.wVk = 0xE8; /* unassigned */
-        keys[i].ki.dwFlags = i ? KEYEVENTF_KEYUP : 0;
-        keys[i].ki.dwExtraInfo = OWN_INPUT;
-    }
+    INPUT keys[2];
+    send_key(&keys[0], UNASSIGNED, false);
+    send_key(&keys[1], UNASSIGNED, true);
     SendInput(2, keys, sizeof *keys);
 }
 
@@ -924,9 +922,14 @@ static void send_key(INPUT *input, WORD vk, bool up) {
 }
 
 /* The shortcut's own modifiers may still be held; released first, or Ctrl+V becomes Ctrl+Shift+V. */
-static UINT release_modifiers(INPUT *keys) {
+static UINT release_modifiers(INPUT keys[10]) {
     static const WORD held[] = {VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN, VK_LCONTROL, VK_RCONTROL};
     UINT n = 0;
+    /* A window opens its menu when Alt comes up alone, and then the menu gets the keys. */
+    if (key_down(VK_MENU) || key_down(VK_LWIN) || key_down(VK_RWIN)) {
+        send_key(&keys[n++], UNASSIGNED, false);
+        send_key(&keys[n++], UNASSIGNED, true);
+    }
     for (size_t i = 0; i < sizeof held / sizeof *held; i++) {
         if (key_down(held[i])) send_key(&keys[n++], held[i], true);
     }
@@ -934,7 +937,7 @@ static UINT release_modifiers(INPUT *keys) {
 }
 
 static bool paste(void) {
-    INPUT keys[12];
+    INPUT keys[14];
     UINT n = release_modifiers(keys);
     send_key(&keys[n++], VK_CONTROL, false);
     send_key(&keys[n++], 'V', false);
@@ -972,7 +975,7 @@ int32_t dictula_deliver(const uint8_t *text, size_t len, int32_t do_paste, int32
 }
 
 void dictula_press_enter(uint32_t after_ms) {
-    INPUT keys[10];
+    INPUT keys[12];
     if (after_ms) Sleep(after_ms);
     UINT n = release_modifiers(keys);
     send_key(&keys[n++], VK_RETURN, false);
@@ -1160,3 +1163,19 @@ static double clock_seconds(void) {
 }
 
 uint64_t dictula_clock_function(void) { return (uint64_t)(uintptr_t)clock_seconds; }
+
+/* A change reaches the windows as WM_SETTINGCHANGE, which wakes them. */
+uint32_t dictula_system_look(void) {
+    DWORD light = 1, bytes = sizeof light;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &bytes);
+    /* Eight shades of the user's colour, 4 bytes each, from light to dark. Windows itself uses the
+     * second in the dark and the fifth in the light. */
+    BYTE shades[32];
+    DWORD size = sizeof shades;
+    uint32_t accent = light ? 0x0067C0 : 0x4CC2FF;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", L"AccentPalette", RRF_RT_REG_BINARY, NULL, shades, &size) == ERROR_SUCCESS && size == sizeof shades) {
+        const BYTE *shade = shades + (light ? 4 : 1) * 4;
+        accent = (uint32_t)shade[0] << 16 | (uint32_t)shade[1] << 8 | shade[2];
+    }
+    return (light ? 1u << 24 : 0u) | accent;
+}

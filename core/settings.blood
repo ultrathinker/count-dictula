@@ -21,6 +21,10 @@ pub fn MouseButton.code(button: MouseButton) -> u32 {
 @derive(std.Json, Copy, Eq, Show)
 pub enum Overlay { Words, Voice, Off }
 
+/// How the windows look: the crypt of the Count, or like the settings of the system itself.
+@derive(std.Json, Copy, Eq, Show)
+pub enum Look { Dracula, Plain }
+
 const CTRL_ALT_SPACE: u32 = 0x50020
 /// On a Mac Control + Option + Space already changes the keyboard layout.
 const CTRL_SHIFT_SPACE: u32 = 0x30020
@@ -48,6 +52,7 @@ pub struct Settings {
     pub overlay: Overlay = .Words
     /// Names and terms to listen for, separated by commas.
     pub words: str = ""
+    pub look: Look = .Dracula
 }
 
 /// The settings to begin with. A MacBook has no right Control key.

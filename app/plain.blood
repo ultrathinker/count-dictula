@@ -1,0 +1,138 @@
+/// The ordinary look, for those who want no crypt: like the settings of Windows 11, or of macOS.
+namespace dictula
+
+/// `back` with a little black over it, or a little white in the dark. The colours are mixed here and
+/// drawn solid: the graphics card mixes see-through ones by their light, and white comes out too strong.
+fn tint(back: ui.Color, light: bool, by: f32) -> ui.Color { back.over_srgb(rgb(if light { 0x000000 } else { 0xFFFFFF }), by) }
+
+/// The colours and sizes that the settings of Windows 11 have.
+fn windows_skin(light: bool, accent: ui.Color) -> Skin {
+    let page = rgb(if light { 0xF3F3F3 } else { 0x202020 })
+    let card = rgb(if light { 0xFBFBFB } else { 0x2B2B2B })
+    let ink = rgb(if light { 0x1B1B1B } else { 0xFFFFFF })
+    let muted = rgb(if light { 0x5F5F5F } else { 0xCCCCCC })
+    let menu = rgb(if light { 0xFCFCFC } else { 0x2C2C2C })
+    let on_accent = rgb(if light { 0xFFFFFF } else { 0x000000 })
+    let red = rgb(if light { 0xC42B1C } else { 0xFF99A4 })
+    let edge = tint(card, light, if light { 0.13 } else { 0.10 })
+    let field = Paint { fill: rgb(if light { 0xFEFEFE } else { 0x373737 }), hover: rgb(if light { 0xF6F6F6 } else { 0x3D3D3D }), edge, ink }
+    let main = Paint { fill: accent, hover: accent.mix_srgb(card, 0.1), edge: accent.mix_srgb(ink, 0.12), ink: on_accent }
+    let close = Paint { fill: tint(menu, light, 0.04), hover: tint(menu, light, 0.1), ink: muted }
+    Skin {
+        design: .Windows, theme: if light { .Light } else { .Dark }
+        page, card: Paint { fill: card, edge: rgb(if light { 0xE5E5E5 } else { 0x1D1D1D }) }
+        ink, muted, title: ink, trouble: red, broken: red, link: Paint { ink: accent, hover: muted }
+        size: 14.0, small: 12.0, value: 14.0, heading: 14.0
+        header: 72.0, head: 26.0, row: 44.0, between: 3.0, indent: 16.0, pad: 0.0, gap: 8.0
+        tall: 32.0, radius: 4.0
+        field, main, waiting: main, well: Paint { fill: rgb(if light { 0xFFFFFF } else { 0x323232 }), edge }
+        rail: tint(card, light, if light { 0.45 } else { 0.55 })
+        menu: Paint { fill: menu, hover: tint(menu, light, if light { 0.055 } else { 0.08 }), edge: tint(page, light, if light { 0.12 } else { 0.14 }), ink }
+        chosen: tint(menu, light, if light { 0.035 } else { 0.055 })
+        choices: Paint { fill: tint(card, light, if light { 0.025 } else { 0.0 }), edge, ink: muted }
+        choice: Paint { fill: field.fill, edge, ink }
+        track: ui.Size.new(40.0, 20.0), knob: 12.0, track_edge: 1.0
+        off: Paint { fill: tint(card, light, 0.02), edge: tint(card, light, if light { 0.55 } else { 0.6 }), ink: tint(card, light, if light { 0.6 } else { 0.78 }) }
+        on: Paint { fill: accent, edge: accent, ink: on_accent }
+        overlay: Paint { fill: menu, edge: tint(menu, light, 0.18), ink }
+        fresh: accent, voice: menu.mix_srgb(accent, 0.15), quiet: menu.mix_srgb(accent, 0.55), loud: accent
+        close, round: main, stop: close
+    }
+}
+
+/// The colours and sizes that the settings of macOS have.
+fn mac_skin(light: bool, accent: ui.Color) -> Skin {
+    let page = rgb(if light { 0xF2F1F1 } else { 0x232323 })
+    let card = rgb(if light { 0xECEBEB } else { 0x2B2B2B })
+    let ink = rgb(if light { 0x262626 } else { 0xDFDFDF })
+    let muted = rgb(if light { 0x676767 } else { 0x9D9D9D })
+    let menu = rgb(if light { 0xF7F7F7 } else { 0x2E2E2E })
+    let white = rgb(0xFFFFFF)
+    let red = rgb(if light { 0xD70015 } else { 0xFF6961 })
+    let edge = tint(card, light, if light { 0.12 } else { 0.10 })
+    let field = Paint { fill: rgb(if light { 0xFFFFFF } else { 0x5A5A5A }), hover: rgb(if light { 0xF6F6F6 } else { 0x646464 }), edge, ink }
+    let main = Paint { fill: accent, hover: accent.mix_srgb(rgb(0x000000), 0.1), edge: accent, ink: white }
+    let close = Paint { fill: tint(menu, light, 0.07), hover: tint(menu, light, 0.14), ink: muted }
+    Skin {
+        design: .Mac, theme: if light { .Light } else { .Dark }
+        page, card: Paint { fill: card, edge: tint(card, light, if light { 0.03 } else { 0.05 }) }
+        ink, muted, title: ink, trouble: red, broken: red, link: Paint { ink: accent, hover: muted }
+        size: 13.0, small: 11.0, value: 13.0, heading: 13.0
+        header: 64.0, head: 31.0, row: 44.0, between: 0.0, indent: 14.0, pad: 0.0, gap: 17.0
+        tall: 26.0, radius: 6.0
+        field, main, waiting: main, well: Paint { fill: rgb(if light { 0xFFFFFF } else { 0x1E1E1E }), edge: tint(card, light, 0.16) }
+        rail: tint(card, light, if light { 0.13 } else { 0.18 })
+        menu: Paint { fill: menu, hover: accent, edge: tint(page, light, if light { 0.18 } else { 0.2 }), ink: white }
+        chosen: ui.Color.clear()
+        choices: Paint { fill: tint(card, light, 0.06), ink }
+        choice: Paint { fill: rgb(if light { 0xFFFFFF } else { 0x666666 }), edge: tint(card, light, if light { 0.1 } else { 0.2 }), ink }
+        track: ui.Size.new(26.0, 15.0), knob: 13.0, track_edge: 0.0
+        off: Paint { fill: tint(card, light, if light { 0.13 } else { 0.18 }), ink: white }
+        on: Paint { fill: accent, ink: white }
+        overlay: Paint { fill: menu, edge: tint(menu, light, 0.18), ink }
+        fresh: accent, voice: menu.mix_srgb(accent, 0.15), quiet: menu.mix_srgb(accent, 0.55), loud: accent
+        close, round: main, stop: close
+    }
+}
+
+/// What lies behind the lines of a section: a card for each on Windows, one for all of them with thin lines between on a Mac.
+fn plain_back(mut v: ui.View<Msg>, k: Skin, rows: u64) {
+    let card = v.style(ui.Style { radius: if k.design == .Mac { 10.0 } else { 4.0 }, bg: .Some(k.card.fill), border_w: 1.0, border: .Some(k.card.edge) })
+    v.col("back", ui.Box { h: .Fill, gap: k.between, pad: ui.Insets { left: 0.0, top: k.head + k.between, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.decorative()
+        if k.design == .Windows {
+            for i in 0..rows { v.rect("card$i", ui.Box { h: .Fixed { pt: k.row }, style: card }) }
+            return
+        }
+        v.col("card", ui.Box { h: .Fill, style: card, pad: ui.Insets.xy(k.indent, 0.0) }) { mut v =>
+            let thin = v.style(ui.Style { bg: .Some(k.card.edge) })
+            for i in 1..rows {
+                v.spacer("space$i", .Fill, .Fixed { pt: k.row - if i == 1 { 0.0 } else { 1.0 } })
+                v.rect("thin$i", ui.Box { h: .Fixed { pt: 1.0 }, style: thin })
+            }
+        }
+    }
+}
+
+/// The rail of a slider or of a download, filled up to `part`, 0 to 1, from `left` to `right` around `y`.
+fn rail(mut c: ui.canvas.Ctx, k: Skin, left: f32, right: f32, y: f32, part: f32, thick: f32) {
+    rod(mut c, at(left, y), at(right, y), if k.design == .Windows && thick < 4.0 { 1.0 } else { thick }, k.rail)
+    if part > 0.0 { rod(mut c, at(left, y), at(left + (right - left) * part, y), thick, k.on.fill) }
+}
+
+/// The handle of a slider: on Windows with a coloured middle.
+fn handle(mut c: ui.canvas.Ctx, k: Skin, x: f32, y: f32) {
+    if k.design == .Windows {
+        disc(mut c, x, y, 10.5, k.field.edge)
+        disc(mut c, x, y, 9.5, if k.theme is .Light { rgb(0xFFFFFF) } else { rgb(0x454545) })
+        disc(mut c, x, y, 5.5, k.on.fill)
+    } else {
+        disc(mut c, x, y + 0.6, 9.8, k.field.edge)
+        disc(mut c, x, y, 9.2, rgb(0xFFFFFF))
+    }
+}
+
+/// Shows that a line of an open list is chosen: a small bar on Windows, a check mark on a Mac.
+fn chosen_mark(mut v: ui.View<Msg>, k: Skin, ink: ui.Color) {
+    v.row("mark", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: if k.design == .Mac { 7.0 } else { 0.0 }, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.decorative()
+        if k.design == .Mac {
+            v.canvas("check", ui.Size.new(12.0, 12.0)) { mut c, _ =>
+                rod(mut c, at(2.0, 6.6), at(4.8, 9.6), 1.6, ink)
+                rod(mut c, at(4.8, 9.6), at(10.0, 2.6), 1.6, ink)
+            }
+        } else {
+            v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: 16.0 }, style: v.style(ui.Style { radius: 1.5, bg: .Some(k.on.fill) }) })
+        }
+    }
+}
+
+/// The short line under the chosen one of a few choices on Windows.
+fn underline(mut v: ui.View<Msg>, k: Skin) {
+    v.col("mark", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.decorative()
+        v.row("middle", ui.Box { justify: .Center }) { mut v =>
+            v.rect("bar", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 3.0 }, style: v.style(ui.Style { radius: 1.5, bg: .Some(k.on.fill) }) })
+        }
+    }
+}

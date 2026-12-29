@@ -30,6 +30,7 @@ you are still talking. Everything runs on your own processor: no cloud, no accou
 - **80 languages and scripts.** English, Russian and Ukrainian come with the program. The others are one click and 30 to 40 MB away, and then work offline too.
 - **More than one at a time.** Choose all the languages you speak, and the Count hears which one it is.
 - **Your own words.** Give him names and terms he should expect.
+- **Two looks.** The crypt, or a plain window like the settings of your own system, light or dark. A button at the top of the settings changes between them at once.
 - **Out of the way.** He lives in the tray, or in the menu bar of a Mac. The overlay can show the words, only your voice, or nothing.
 
 <p align="center">

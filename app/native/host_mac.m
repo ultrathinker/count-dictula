@@ -1013,3 +1013,31 @@ size_t dictula_ornament(uint8_t *rgba, size_t cap, uint32_t which, uint32_t colo
 }
 
 uint64_t dictula_clock_function(void) { return (uint64_t)(uintptr_t)clock_seconds; }
+
+/* Wakes the windows when the system turns light or dark, or gets another colour. */
+@interface DictulaLookWatch : NSObject
+@end
+@implementation DictulaLookWatch
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context { dictula_ui_wake(); }
+- (void)onColours:(NSNotification *)note { dictula_ui_wake(); }
+@end
+
+uint32_t dictula_system_look(void) {
+    @autoreleasepool {
+        static DictulaLookWatch *watch;
+        if (!watch && NSApp) {
+            watch = [DictulaLookWatch new];
+            [NSApp addObserver:watch forKeyPath:@"effectiveAppearance" options:0 context:NULL];
+            [NSNotificationCenter.defaultCenter addObserver:watch selector:@selector(onColours:) name:NSSystemColorsDidChangeNotification object:nil];
+        }
+        NSAppearance *look = NSApp ? NSApp.effectiveAppearance : NSAppearance.currentDrawingAppearance;
+        BOOL dark = [[look bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameDarkAqua];
+        __block uint32_t accent = dark ? 0x0A84FF : 0x007AFF;
+        [look performAsCurrentDrawingAppearance:^{
+            NSColor *color = [NSColor.controlAccentColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+            if (!color) return;
+            accent = (uint32_t)lround(color.redComponent * 255) << 16 | (uint32_t)lround(color.greenComponent * 255) << 8 | (uint32_t)lround(color.blueComponent * 255);
+        }];
+        return (dark ? 0u : 1u << 24) | accent;
+    }
+}

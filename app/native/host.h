@@ -157,5 +157,9 @@ enum { DICTULA_DAMASK = 0, DICTULA_CORNER = 1 };
 size_t dictula_ornament(uint8_t *rgba, size_t cap, uint32_t which, uint32_t color, uint32_t flip, uint32_t width, uint32_t height);
 /* Address of a function that returns monotonic seconds, for the recognizer to pace itself with. */
 uint64_t dictula_clock_function(void);
+/* How the system's own windows look now. The upper 8 bits are 1 if they are light and 0 if they are
+ * dark, the others the colour 0xRRGGBB of their switches and buttons, which the user can choose.
+ * When it changes, the windows are woken. */
+uint32_t dictula_system_look(void);
 
 #endif
