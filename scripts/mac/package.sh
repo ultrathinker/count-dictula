@@ -18,5 +18,4 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
     xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} --wait
     xcrun stapler staple "$dmg"
 fi
-(cd dist && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256")
 ls -l "$dmg"

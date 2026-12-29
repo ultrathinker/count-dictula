@@ -121,15 +121,21 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ${{ matrix.os }}
-          path: |
-            dist/
-            build/trial/*.png
+          name: pictures-${{ matrix.os }}
+          path: build/trial/*.png
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.os == 'macos-15'
+        with:
+          name: disk-image
+          path: dist/
+          if-no-files-found: error
           retention-days: 14
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -142,9 +148,22 @@ jobs:
           name: installer
           path: dist
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: disk-image
+          path: dist
+
+      - name: One list of checksums
+        working-directory: dist
+        run: |
+          sha256sum *-setup.exe *.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/*-setup.exe
+          subject-path: |
+            dist/*-setup.exe
+            dist/*.dmg
 
       # A draft: a person looks at it before it goes out.
       - name: Draft the release
