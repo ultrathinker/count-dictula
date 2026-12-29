@@ -22,7 +22,7 @@ foreach ($line in Get-Content (Join-Path $root 'third_party\tinyasr.sums')) {
 }
 
 # The recognizer reads its models uncompressed.
-foreach ($name in 'en-ru-uk.tzf', 'silero_vad.onnx') {
+foreach ($name in 'en-ru-uk.tzf', 'silero_vad.onnx', 'tinylid.bin') {
     $target = Join-Path $models $name
     if (Test-Path $target) { continue }
     $in = [IO.File]::OpenRead((Join-Path $source "models\$name.gz"))

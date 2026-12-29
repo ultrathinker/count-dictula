@@ -15,7 +15,7 @@ function Install { (Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESS
 function Running { @(Get-Process count-dictula -ErrorAction SilentlyContinue).Count }
 
 Assert ((Install) -eq 0) 'installs without administrator rights'
-foreach ($name in 'count-dictula.exe', 'models\en-ru-uk.tzf', 'models\silero_vad.onnx', 'tray-busy.ico', 'tray-listening.ico', 'licenses\TinyASR.txt', 'licenses\Third-party notices.txt') {
+foreach ($name in 'count-dictula.exe', 'models\en-ru-uk.tzf', 'models\silero_vad.onnx', 'models\tinylid.bin', 'tray-busy.ico', 'tray-listening.ico', 'licenses\TinyASR.txt', 'licenses\Third-party notices.txt') {
     Assert (Test-Path (Join-Path $app $name)) "$name is there"
 }
 Assert ((Autostart) -eq "`"$exe`" --tray") 'starts with Windows'

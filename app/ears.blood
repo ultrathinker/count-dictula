@@ -1,0 +1,143 @@
+/// The speech models in memory, and recordings that find out which language they are in.
+namespace dictula
+
+@derive(Copy)
+struct Loaded { index: u64, models: Models }
+
+pub struct Ears {
+    priv loaded: Vec<Loaded> = []
+    /// Codes of the languages that can be recognized now, in the user's order.
+    pub languages: Vec<str> = []
+    /// The language of the last recording. The next one most likely is in it too.
+    priv last: str = ""
+    /// Whether languages can be told apart.
+    priv telling: bool = false
+}
+
+pub fn Ears.new() -> Ears { Ears {} }
+
+fn Ears.models_for(e: Ears, code: str) -> Option<Models> {
+    let index = dictula.core.LANGUAGES[dictula.core.language_at(code)?].model
+    for l in e.loaded { if l.index == index { return .Some(l.models) } }
+    .None
+}
+
+/// Loads what `languages` need and lets go of the rest. Returns what went wrong, or nothing.
+pub fn Ears.prepare(mut e: Ears, folders: Folders, languages: [str]) -> str needs { Host, Speech, std.sys.Fs } {
+    let wanted: Vec<u64> = []
+    for code in languages {
+        if dictula.core.language_at(code) is .Some(i) {
+            let index = dictula.core.LANGUAGES[i].model
+            if !wanted.contains(index) { wanted.push(index) }
+        }
+    }
+    let kept: Vec<Loaded> = []
+    for l in e.loaded { if wanted.contains(l.index) { kept.push(l) } else { Speech.free(l.models) } }
+    e.loaded = move kept
+    let trouble = ""
+    for index in wanted {
+        let here = false
+        for l in e.loaded { if l.index == index { here = true } }
+        if here { continue }
+        match load_models(folders, index) {
+            .Ok(models) => e.loaded.push(Loaded { index, models })
+            .Err(why) => trouble = "No model for ${dictula.core.languages_of(index)}: $why"
+        }
+    }
+    e.languages = []
+    for code in languages { if e.models_for(code).is_some() { e.languages.push(code.clone()) } }
+    if e.languages.len() > 1 && !e.telling {
+        e.telling = try {
+            let ear = std.sys.Fs.read("${folders.app}tinylid.bin")?
+            let vad = std.sys.Fs.read("${folders.app}silero_vad.onnx")?
+            Host.ear_open(ear, vad) == 0
+        } catch { std.sys.IoError { .. } => false }
+    }
+    trouble
+}
+
+/// One recording, from the first sample to the text.
+pub struct Recording {
+    priv session: Option<Session> = .None
+    priv heard: dictula.core.Transcript = dictula.core.Transcript {}
+    pub language: str = ""
+    /// Everything said so far, while the language may still turn out to be another one.
+    priv said: Vec<f32> = []
+    priv choosing: bool = false
+    /// How much of `said` was there at the last look, and how many of `LOOKS` are done.
+    priv looked: u64 = 0
+    priv looks: u64 = 0
+}
+
+/// The language is looked at after this much speech, in samples. After a second it is nearly always
+/// right; later looks correct the rest.
+const LOOKS: [u64; 4] = [16_000, 32_000, 48_000, 80_000]
+/// A recording with less speech than this is taken to be in the language of the one before.
+const LEAST: u64 = 11_200
+/// Silence is forgotten after half a minute.
+const PATIENCE: u64 = 480_000
+
+pub fn Recording.none() -> Recording { Recording {} }
+
+pub fn Recording.start(ears: Ears, settings: dictula.core.Settings) -> Recording needs { Host, Speech } {
+    if ears.languages.is_empty() { return Recording {} }
+    let language = if ears.languages.contains(ears.last) { ears.last.clone() } else { ears.languages[0].clone() }
+    let session = if ears.models_for(language) is .Some(models) { open_session(models, settings, language) } else { Option.None<Session> }
+    Recording { session, language, choosing: ears.languages.len() > 1 && ears.telling }
+}
+
+/// The text so far. Empty until the language is known.
+pub fn Recording.text(r: Recording) -> str { if r.choosing && r.looks == 0 { "" } else { r.heard.text() } }
+
+pub fn Recording.hear(mut r: Recording, ears: Ears, settings: dictula.core.Settings, pcm: [f32]) needs { Host, Speech } {
+    let .Some(session) = r.session else { return }
+    r.heard.hear(events(Speech.push(session, pcm)))
+    if !r.choosing { return }
+    for sample in pcm { r.said.push(sample) }
+    if r.said.len() < r.looked + 4000 { return }
+    r.looked = r.said.len()
+    let speech = Host.ear_speech(r.said)
+    if speech >= LOOKS[r.looks] {
+        while r.looks < LOOKS.len() && speech >= LOOKS[r.looks] { r.looks += 1 }
+        r.decide(ears, settings)
+        if r.looks == LOOKS.len() { r.choosing = false; r.said = [] }
+    } else if speech == 0 && r.said.len() > PATIENCE {
+        r.said = []
+        r.looked = 0
+    }
+}
+
+/// Asks which language it is. If it is another one, everything said so far is recognized again.
+fn Recording.decide(mut r: Recording, ears: Ears, settings: dictula.core.Settings) needs { Host, Speech } {
+    let code: [u8; 32] = [0; 32]
+    let len = Host.ear_language(r.said, std.text.join(ears.languages, ","), mut code)
+    let language = text_of(code, len)
+    if language == r.language || !ears.languages.contains(language) { return }
+    let .Some(models) = ears.models_for(language) else { return }
+    let .Some(session) = open_session(models, settings, language) else { return }
+    if r.session is .Some(old) { Speech.close(old) }
+    r.session = .Some(session)
+    r.language = move language
+    r.heard = dictula.core.Transcript {}
+    let at: u64 = 0
+    while at < r.said.len() {
+        let end = std.num.min(at + 16_000, r.said.len())
+        r.heard.hear(events(Speech.push(session, r.said.view_of()[at..end])))
+        at = end
+    }
+}
+
+/// Recognizes the rest and returns the text.
+pub fn Recording.finish(mut r: Recording, mut ears: Ears, settings: dictula.core.Settings) -> str needs { Host, Speech } {
+    if r.choosing && Host.ear_speech(r.said) >= LEAST { r.decide(ears, settings) }
+    r.choosing = false
+    r.said = []
+    if r.session is .Some(session) { r.heard.hear(events(Speech.finish(session))) }
+    if !r.heard.text().trim().is_empty() { ears.last = r.language.clone() }
+    r.heard.text()
+}
+
+pub fn Recording.close(mut r: Recording) needs { Speech } {
+    if r.session is .Some(session) { Speech.close(session) }
+    r.session = .None
+}

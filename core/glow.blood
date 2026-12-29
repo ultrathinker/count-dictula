@@ -30,7 +30,7 @@ pub fn Glow.new() -> Glow { Glow {} }
 /// Takes in the text as it stands now. A word that is only corrected in place does not flash again.
 pub fn Glow.update(mut g: Glow, text: str, now_ms: u64) {
     let words: Vec<str> = []
-    for part in text.split_whitespace() { words.push(bare(part)) }
+    for p in pieces(text) { words.push(bare(text[p.from..p.to])) }
     let fresh: Vec<u64> = []
     for i in 0..words.len() {
         if i >= g.words.len() {

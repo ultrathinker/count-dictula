@@ -18,6 +18,10 @@ pub enum Msg {
     Enter { index: u64 }
     Mic { index: u64 }
     Language { index: u64 }
+    /// Download the model for the chosen language, or stop doing it; show where it comes from.
+    Fetch
+    StopFetch
+    Page
     Paste
     Keep
     Overlay { index: u64 }
@@ -43,6 +47,19 @@ pub struct State {
     mic_names: Vec<str> = []
     mic_at: Option<u64> = .Some(0)
     autostart: bool = false
+    /// The languages chosen in the window, by their places in `LANGUAGES`. `settings` have those
+    /// whose models are here.
+    picks: Vec<u64> = []
+    /// Which of `MODELS` are on this computer.
+    ready: Vec<bool> = []
+    fetch_state: u32 = 0
+    fetch_done: u64 = 0
+    /// Which of `MODELS` is on its way.
+    fetching: u64 = 0
+    /// What the window asks for: see the messages.
+    fetch: bool = false
+    fetch_stop: bool = false
+    page: bool = false
     art: Art = Art {}
     phase: Phase = .Loading
     text: str = ""
@@ -124,7 +141,18 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Mouse { index } => s.settings.set_mouse([dictula.core.MouseButton.Off, .Back, .Forward, .Middle][index])
         .Enter { index } => s.settings.set_enter([dictula.core.MouseButton.Off, .Back, .Forward, .Middle][index])
         .Mic { index } => { s.settings.microphone = s.mics[index].id.clone(); s.mic_at = .Some(index) }
-        .Language { index } => s.settings.language = dictula.core.LANGUAGES[index]
+        .Language { index } => {
+            // Several can be chosen, so the list stays open; one always remains.
+            s.menu = was
+            if !s.picks.contains(index) { s.picks.push(index) }
+            else if s.picks.len() > 1 { s.picks = without(s.picks, index) }
+            // French and German share a file, so a download for one goes on for the other.
+            if !s.needs(s.fetching) { s.fetch_stop = true }
+            s.speak_picks()
+        }
+        .Fetch => s.fetch = true
+        .StopFetch => s.fetch_stop = true
+        .Page => s.page = true
         .Paste => s.settings.paste = !s.settings.paste
         .Keep => s.settings.keep = !s.settings.keep
         .Overlay { index } => s.settings.overlay = [dictula.core.Overlay.Words, .Voice, .Off][index]
@@ -136,9 +164,46 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     }
 }
 
-/// Shows the settings window with an up-to-date list of microphones.
-fn open_settings(mut s: State) needs { Host } {
+fn without(list: [u64], gone: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for x in list { if x != gone { out.push(x) } }
+    out
+}
+
+fn State.has_model(s: State, model: u64) -> bool { model < s.ready.len() && s.ready[model] }
+
+/// Whether a chosen language uses `model`.
+fn State.needs(s: State, model: u64) -> bool {
+    for i in s.picks { if dictula.core.LANGUAGES[i].model == model { return true } }
+    false
+}
+
+/// The first model that a chosen language needs and this computer does not have.
+pub fn State.missing_model(s: State) -> Option<u64> {
+    for i in s.picks { if !s.has_model(dictula.core.LANGUAGES[i].model) { return .Some(dictula.core.LANGUAGES[i].model) } }
+    .None
+}
+
+/// Uses the chosen languages that have their models. Without any the settings stay as they are.
+fn State.speak_picks(mut s: State) {
+    let codes: Vec<str> = []
+    for i in s.picks { if s.has_model(dictula.core.LANGUAGES[i].model) { codes.push(dictula.core.LANGUAGES[i].code.clone()) } }
+    if !codes.is_empty() { s.settings.language = std.text.join(codes, ",") }
+}
+
+/// The languages of the settings, by their places.
+fn places(settings: dictula.core.Settings) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for code in settings.languages() { if dictula.core.language_at(code) is .Some(i) { out.push(i) } }
+    out
+}
+
+/// Shows the settings window with an up-to-date list of microphones and models.
+fn open_settings(mut s: State, folders: Folders) needs { Host, std.sys.Fs } {
     s.settings_open = true
+    s.ready = []
+    for i in 0..dictula.core.MODELS.len() { s.ready.push(model_file(folders, i).is_some()) }
+    if Host.fetch_state() == FETCH_NONE { s.picks = places(s.settings) }
     s.mics = [Mic { id: "", name: "Same as Windows" }]
     for m in microphones() { s.mics.push(m.clone()) }
     s.mic_names = []
@@ -158,12 +223,25 @@ struct Applied {
     recording: bool = false
     autostart: bool = false
     volume_changed_ms: u64 = 0
+    /// A download has just ended well: the listening thread shall take it.
+    model_arrived: bool = false
 }
 
 /// Carries out what the user changed in the window.
 fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<Board>>, file: str) needs { Host, std.sys.Fs } {
     if s.cancel { s.cancel = false; s.notice_until_ms = 0; Host.cancel() }
     if s.write { s.write = false; Host.write() }
+    if s.page { s.page = false; Host.open_page(dictula.core.MODELS_PAGE) }
+    if s.fetch_stop { s.fetch_stop = false; Host.fetch_stop() }
+    if s.fetch {
+        s.fetch = false
+        if s.missing_model() is .Some(index) {
+            let model = dictula.core.MODELS[index]
+            s.fetching = index
+            Host.fetch_start("${dictula.core.MODELS_URL}${model.name}.tzf.gz", model.size, model.sha256)
+        }
+        s.fetch_state = Host.fetch_state()
+    }
     if s.recording != done.recording {
         done.recording = s.recording
         Host.shortcut_record(if s.recording { 1 } else { 0 })
@@ -172,7 +250,8 @@ fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<
         if Host.autostart_set(if s.autostart { 1 } else { 0 }) != 0 { s.autostart = done.autostart }
         done.autostart = s.autostart
     }
-    if s.settings != done.settings {
+    if s.settings != done.settings || done.model_arrived {
+        done.model_arrived = false
         // Let the user hear the new volume, once the slider has settled.
         if s.settings.volume != done.settings.volume { done.volume_changed_ms = now_ms() }
         done.settings = s.settings.clone()
@@ -190,7 +269,15 @@ fn apply(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<
 }
 
 /// Copies the listening thread's news into the windows' state.
-fn refresh(mut s: State, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { Host } {
+fn refresh(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mutex<Board>>) needs { Host } {
+    let fetched = Host.fetch_state()
+    if fetched == FETCH_READY && s.fetch_state != FETCH_READY {
+        if s.fetching < s.ready.len() { s.ready[s.fetching] = true }
+        s.speak_picks()
+        done.model_arrived = true
+    }
+    s.fetch_state = fetched
+    s.fetch_done = Host.fetch_done()
     let was = s.phase
     let news = false
     let words = false
@@ -265,7 +352,7 @@ fn ornament(mut w: ui.Window, which: u32, color: u32, flip: u32, width: u32, hei
     w.upload_image(rgba, width.to_u64(), height.to_u64())
 }
 
-fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: str) needs { Host, std.sys.Fs, ui.WindowHost } {
+fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: str, folders: Folders) needs { Host, std.sys.Fs, ui.WindowHost } {
     let done = Applied { settings: s.settings.clone() }
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -276,7 +363,7 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
         loop {
             match Host.ui_event() {
                 0 => break
-                1 => { open_settings(mut s); done.autostart = s.autostart }
+                1 => { open_settings(mut s, folders); done.autostart = s.autostart }
                 2 => r.request_quit()
                 3 => {
                     let keys = Host.shortcut_recorded()
@@ -295,7 +382,7 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
             }
         }
         let was = s.phase
-        refresh(mut s, board)
+        refresh(mut s, mut done, board)
         apply(mut s, mut done, board, file)
         // Asleep until something happens, except while the overlay moves or a new volume settles.
         let moving = s.overlay_shown()
@@ -316,40 +403,49 @@ fn recording_from(path: str) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Std
     pcm
 }
 
-/// `count-dictula --transcribe FILE.wav [en|ru|uk]` prints the words in a recording.
-fn transcribe(dir: str, args: [str]) -> u8 needs { Host, Speech, std.sys.Fs, std.sys.Stdio } {
+/// `count-dictula --transcribe FILE.wav [LANGUAGES]` prints the words in a recording. Languages are codes
+/// such as `en`, or `en,ru` to find out which one it is. Their models must be on this computer.
+fn transcribe(folders: Folders, args: [str]) -> u8 needs { Host, Speech, std.sys.Fs, std.sys.Stdio } {
     let .Some(pcm) = recording_from(args[1]) else { return 1 }
-    let models = match load_models(dir) {
-        .Ok(m) => m
-        .Err(why) => { std.sys.Stdio.eprintln(why); return 1 }
-    }
     let settings = dictula.core.Settings {}
-    if args.len() > 2 {
-        settings.language = if args[2] == "ru" { .Russian } else if args[2] == "uk" { .Ukrainian } else { .English }
+    if args.len() > 2 { settings.language = args[2].clone() }
+    let ears = Ears.new()
+    let trouble = ears.prepare(folders, settings.languages())
+    if !trouble.is_empty() || ears.languages.is_empty() {
+        std.sys.Stdio.eprintln(if trouble.is_empty() { "unknown language ${settings.language}" } else { trouble })
+        return 1
     }
-    let .Some(session) = open_session(models, settings) else { return 1 }
-    defer Speech.close(session)
-    let heard = dictula.core.Transcript {}
+    let recording = Recording.start(ears, settings)
+    defer recording.close()
     let started = std.perf.now_ns()
     let at: u64 = 0
     while at < pcm.len() {
         let end = std.num.min(at + 1600, pcm.len())
-        heard.hear(events(Speech.push(session, pcm.view_of()[at..end])))
+        recording.hear(ears, settings, pcm.view_of()[at..end])
         at = end
     }
-    heard.hear(events(Speech.finish(session)))
-    std.sys.Stdio.write_out("${heard.text()}\n") ?? ()
-    std.sys.Stdio.eprintln("${pcm.len() / 16} ms of sound in ${(std.perf.now_ns() - started) / 1_000_000} ms")
+    let text = recording.finish(mut ears, settings)
+    std.sys.Stdio.write_out("$text\n") ?? ()
+    std.sys.Stdio.eprintln("${pcm.len() / 16} ms of ${recording.language} in ${(std.perf.now_ns() - started) / 1_000_000} ms")
     0
+}
+
+/// The folder that `path` is in, with the backslash at its end.
+fn folder_of(path: str) -> str {
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) != 92 { end -= 1 }
+    path[0..end].clone()
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, Host, Speech, ui.WindowHost } {
         let buf: [u8; 1024] = [0; 1024]
         let len = Host.dir_app(mut buf)
-        let dir = text_of(buf, len)
+        let app = "${text_of(buf, len)}models\\"
+        let models_len = Host.dir_models(mut buf)
+        let folders = Folders { app, data: text_of(buf, models_len) }
         let args = std.os.args()
-        if args.len() > 1 && args[0] == "--transcribe" { return transcribe(dir, args) }
+        if args.len() > 1 && args[0] == "--transcribe" { return transcribe(folders, args) }
         // `--microphone FILE.wav` hears a recording instead of the microphone, to try the program out.
         // Anything unexpected ends the program: it must never listen to the room by mistake.
         let folder: [u8; 1024] = [0; 1024]
@@ -370,8 +466,9 @@ pub fn main() -> u8 {
                 at += 1
                 file = args[at].clone()
                 separate = true
+                folders.data = "${folder_of(file)}models\\"
             } else {
-                std.sys.Stdio.eprintln("usage: count-dictula [--tray] [--settings FILE.json] [--microphone FILE.wav] | --transcribe FILE.wav [en|ru|uk] | --quit")
+                std.sys.Stdio.eprintln("usage: count-dictula [--tray] [--settings FILE.json] [--microphone FILE.wav] | --transcribe FILE.wav [LANGUAGES] | --quit")
                 return 2
             }
             at += 1
@@ -383,15 +480,26 @@ pub fn main() -> u8 {
         }
         let saved = std.sys.Fs.read_text(file) ?? ""
         let state = State { settings: dictula.core.Settings.parse(saved) }
-        if saved.is_empty() || !in_tray { open_settings(mut state) }
+        let missing = false
+        for i in places(state.settings) { if model_file(folders, dictula.core.LANGUAGES[i].model).is_none() { missing = true } }
+        if saved.is_empty() || !in_tray || missing { open_settings(mut state, folders) }
+        if saved.is_empty() {
+            // At first the user's own language is chosen. If its model is not here, the window offers it.
+            let locale: [u8; 128] = [0; 128]
+            let locale_len = Host.ui_language(mut locale)
+            if dictula.core.language_for_locale(text_of(locale, locale_len)) is .Some(i) {
+                state.picks = [i]
+                state.speak_picks()
+            }
+        }
         let board = std.sync.Shared.new_mutex(Board { settings: state.settings.clone() })
         scope {
             let task = fork {
                 let shared = board.share()
-                listen(shared, dir)
+                listen(shared, folders)
                 shared.release_mutex()
             }
-            windows(board, move state, file)
+            windows(board, move state, file, folders)
             board.with_mutex { mut b => b.quit = true }
             Host.event_wake()
             task.join_ok()

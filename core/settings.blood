@@ -2,22 +2,6 @@
 namespace dictula.core
 
 @derive(std.Json, Copy, Eq, Show)
-pub enum Language { English, Russian, Ukrainian }
-
-/// Every language of the speech model, in the order the settings show them.
-pub const LANGUAGES: [Language; 3] = [.English, .Russian, .Ukrainian]
-
-/// The recognizer's name for `language`.
-pub fn Language.code(language: Language) -> str {
-    match language { .English => "en", .Russian => "ru", .Ukrainian => "uk" }
-}
-
-/// The name people read.
-pub fn Language.label(language: Language) -> str {
-    match language { .English => "English", .Russian => "Russian", .Ukrainian => "Ukrainian" }
-}
-
-@derive(std.Json, Copy, Eq, Show)
 pub enum HoldKey { Off, RightCtrl, RightAlt, CapsLock, Menu }
 
 /// The Windows virtual key, or 0.
@@ -51,7 +35,8 @@ pub struct Settings {
     pub enter: MouseButton = .Off
     /// Empty for the microphone Windows uses by default.
     pub microphone: str = ""
-    pub language: Language = .English
+    /// The languages the user speaks: codes from `LANGUAGES`, separated by commas.
+    pub language: str = "en"
     /// Volume of the start and stop sounds, 0 to 100.
     pub volume: u32 = 30
     /// Type the text into the active window.
@@ -68,7 +53,22 @@ pub fn Settings.parse(text: str) -> Settings {
     let s = std.json.decode<Settings>(text) ?? Settings {}
     if s.volume > 100 { s.volume = 100 }
     if s.shortcut == 0 { s.shortcut = CTRL_ALT_SPACE }
+    // The first versions wrote the name instead of the code.
+    for l in LANGUAGES { if s.language == l.label { s.language = l.code.clone() } }
+    let known: Vec<str> = []
+    for code in s.languages() { if language_at(code).is_some() && !known.contains(code) { known.push(code.clone()) } }
+    s.language = if known.is_empty() { "en" } else { std.text.join(known, ",") }
     s
+}
+
+/// The codes of the languages, at least one after `parse`.
+pub fn Settings.languages(s: Settings) -> Vec<str> {
+    let codes: Vec<str> = []
+    for part in s.language.split(",") {
+        let code = part.trim()
+        if !code.is_empty() { codes.push(code.clone()) }
+    }
+    codes
 }
 
 /// One button cannot do both jobs: the choice made last wins.

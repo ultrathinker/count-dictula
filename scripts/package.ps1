@@ -18,7 +18,7 @@ if (-not $Iscc) {
 }
 
 # Exactly these files, whatever else lies in the build folder.
-foreach ($name in 'count-dictula.exe', 'tray-listening.ico', 'tray-busy.ico', 'models\en-ru-uk.tzf', 'models\silero_vad.onnx') {
+foreach ($name in 'count-dictula.exe', 'tray-listening.ico', 'tray-busy.ico', 'models\en-ru-uk.tzf', 'models\silero_vad.onnx', 'models\tinylid.bin') {
     Copy-Item -Force (Join-Path $app $name) (Join-Path $stage $name)
 }
 $blood = Split-Path (Split-Path (Get-Command blood).Source)

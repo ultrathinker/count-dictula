@@ -12,7 +12,7 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $ErrorActionPreference = 'Stop'
 } finally { Pop-Location }
-foreach ($name in 'en-ru-uk.tzf', 'silero_vad.onnx') {
+foreach ($name in 'en-ru-uk.tzf', 'silero_vad.onnx', 'tinylid.bin') {
     $target = Join-Path $out "models\$name"
     if (-not (Test-Path $target)) { Copy-Item (Join-Path $root "build\models\$name") $target }
 }

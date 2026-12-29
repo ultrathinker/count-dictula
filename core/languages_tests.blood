@@ -1,0 +1,36 @@
+namespace dictula.core
+
+test "every language has a name, a code of its own and a model" {
+    for i in 0..LANGUAGES.len() {
+        let l = LANGUAGES[i]
+        assert !l.label.is_empty() && !l.code.is_empty() && l.model < MODELS.len()
+        for k in 0..i { assert LANGUAGES[k].code != l.code && LANGUAGES[k].label != l.label }
+    }
+}
+
+test "every model file serves somebody and can be checked" {
+    for i in 0..MODELS.len() {
+        assert !languages_of(i).is_empty()
+        assert MODELS[i].sha256.len() == 64 && MODELS[i].unpacked > MODELS[i].size && MODELS[i].size > 20_000_000
+        for k in 0..i { assert MODELS[k].name != MODELS[i].name && MODELS[k].sha256 != MODELS[i].sha256 }
+    }
+}
+
+test "English comes with the program" {
+    let .Some(en) = language_at("en") else { assert false; return }
+    assert LANGUAGES[en].model == 0 && languages_of(0) == "English, Russian, Ukrainian"
+}
+
+fn label_for(locale: str) -> str {
+    if language_for_locale(locale) is .Some(i) { LANGUAGES[i].label.clone() } else { "" }
+}
+
+test "the language of Windows is found" {
+    assert label_for("de-AT") == "German" && label_for("en-US") == "English" && label_for("fil-PH") == ""
+    assert label_for("zh-CN") == "Chinese (Simplified)" && label_for("zh-Hant-TW") == "Chinese (Traditional)"
+    assert label_for("nb-NO") == "Norwegian (Bokmål)" && label_for("sr-Latn-RS") == "Serbian (Latin)" && label_for("") == ""
+}
+
+test "sizes are whole megabytes" {
+    assert megabytes(32_274_593) == 33 && megabytes(1) == 1 && megabytes(0) == 0
+}

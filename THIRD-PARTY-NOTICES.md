@@ -6,7 +6,7 @@ program.
 
 | Work | What it does here | License |
 |---|---|---|
-| [TinyASR](https://github.com/dkaraush/tinyasr) | Speech recognition, and the English, Russian and Ukrainian model | Apache License 2.0 |
+| [TinyASR](https://github.com/dkaraush/tinyasr) | Speech recognition, telling languages apart, and the models: those that come with the program and those it downloads | Apache License 2.0 |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Tells speech from silence | MIT, Copyright (c) 2020-present Silero Team |
 | [Blood](https://github.com/anomalyco/blood) | Standard library and UI library, compiled into the program | MIT, Copyright (c) 2026 Anomaly. Its own third-party notices are included |
 | [Rust standard library](https://github.com/rust-lang/rust) | Compiled into the program with TinyASR | MIT or Apache License 2.0, Copyright (c) The Rust Project Contributors |

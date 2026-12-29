@@ -1,9 +1,6 @@
 /// TinyASR, the speech recognizer. `build/tinyasr/include/tinyasr.h` documents each call.
 namespace dictula
 
-/// The model the program comes with. TinyASR has one file for each group of languages.
-const MODEL: str = "en-ru-uk"
-
 @repr(transparent) @derive(Copy)
 pub struct Models { priv raw: u64 }
 
@@ -12,6 +9,7 @@ pub struct Session { priv raw: u64 }
 
 pub shareable extern service Speech {
     fn load(asr: std.ffi.CStr, vad: std.ffi.CStr, mut err: [u8]) -> Option<Models> = "tinyasr_load_file"
+    fn free(m: Models) -> () = "tinyasr_free"
     fn set_threads(m: Models, threads: u32) -> () = "tinyasr_set_threads"
     fn open(m: Models, lang: std.ffi.CStr, clock: u64, beam: u32, low_cpu: i32, mut err: [u8]) -> Option<Session> = "tinyasr_session_new"
     fn push(s: Session, pcm: [f32]) -> Option<std.ffi.CStr> = "tinyasr_session_push"
@@ -20,12 +18,45 @@ pub shareable extern service Speech {
     fn close(s: Session) -> () = "tinyasr_session_free"
 }
 
-/// Loads the speech model that ships next to the program, or says why it could not.
-pub fn load_models(dir: str) -> Result<Models, str> needs { Speech } {
+/// Where models are: those that came with the program, and those that were downloaded.
+pub struct Folders { pub app: str, pub data: str }
+
+/// The file of model `index`, or nothing if this computer does not have it. A file of another size
+/// belongs to another version or was not written to its end.
+pub fn model_file(folders: Folders, index: u64) -> Option<str> needs { std.sys.Fs } {
+    let model = dictula.core.MODELS[index]
+    for dir in [folders.app.clone(), folders.data.clone()] {
+        let path = "${dir}${model.name}.tzf"
+        let len = try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+        if len == model.unpacked { return .Some(path) }
+    }
+    .None
+}
+
+/// Unpacks model `index`, which has just been downloaded, into a file.
+fn unpack_model(folders: Folders, index: u64) -> Result<str, str> needs { Host, std.sys.Fs } {
+    let model = dictula.core.MODELS[index]
+    let packed = Vec.filled<u8>(model.size, 0)
+    if Host.fetch_take(mut packed) != model.size { return .Err("it is not on this computer") }
+    let bytes = std.compress.gzip.decompress(packed, model.unpacked) catch { _ => return .Err("it could not be unpacked") }
+    let path = "${folders.data}${model.name}.tzf"
+    try {
+        std.sys.Fs.make_dir_all(folders.data)?
+        std.sys.Fs.write_atomic(path, bytes)?
+    } catch { std.sys.IoError { .. } => return .Err("it could not be saved") }
+    .Ok(path)
+}
+
+/// Loads model `index`, or says why it could not.
+pub fn load_models(folders: Folders, index: u64) -> Result<Models, str> needs { Host, Speech, std.sys.Fs } {
+    let file = match model_file(folders, index) {
+        .Some(path) => path
+        .None => match unpack_model(folders, index) { .Ok(path) => path, .Err(why) => return .Err(why) }
+    }
     let err: [u8; 256] = [0; 256]
     provide { std.mem.Arena } {
-        let asr = std.ffi.CStr.from_str("${dir}models\\${MODEL}.tzf") catch { std.Malformed { .. } => return .Err("bad path") }
-        let vad = std.ffi.CStr.from_str("${dir}models\\silero_vad.onnx") catch { std.Malformed { .. } => return .Err("bad path") }
+        let asr = std.ffi.CStr.from_str(file) catch { std.Malformed { .. } => return .Err("bad path") }
+        let vad = std.ffi.CStr.from_str("${folders.app}silero_vad.onnx") catch { std.Malformed { .. } => return .Err("bad path") }
         match Speech.load(asr, vad, mut err) {
             .Some(models) => {
                 Speech.set_threads(models, 4)
@@ -40,11 +71,11 @@ pub fn load_models(dir: str) -> Result<Models, str> needs { Speech } {
     }
 }
 
-/// Starts recognizing in `settings`' language, listening for the user's own words.
-pub fn open_session(models: Models, settings: dictula.core.Settings) -> Option<Session> needs { Host, Speech } {
+/// Starts recognizing in `language`, listening for the user's own words.
+pub fn open_session(models: Models, settings: dictula.core.Settings, language: str) -> Option<Session> needs { Host, Speech } {
     let err: [u8; 256] = [0; 256]
     provide { std.mem.Arena } {
-        let lang = std.ffi.CStr.from_str(settings.language.code()) catch { std.Malformed { .. } => return .None }
+        let lang = std.ffi.CStr.from_str(language) catch { std.Malformed { .. } => return .None }
         let .Some(session) = Speech.open(models, lang, Host.clock_function(), 0, 0, mut err) else { return .None }
         let words = settings.word_list()
         if !words.is_empty() {

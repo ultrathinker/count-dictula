@@ -18,6 +18,7 @@ static const GUID DICTULA_CLSID_MMDeviceEnumerator = {0xBCDE0395, 0xE52F, 0x467C
 static const GUID DICTULA_IID_IMMDeviceEnumerator = {0xA95664D2, 0x9614, 0x4F35, {0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}};
 static const GUID DICTULA_IID_IAudioClient = {0x1CB9AD4C, 0xDBFA, 0x4C32, {0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2}};
 static const GUID DICTULA_IID_IAudioCaptureClient = {0xC8ADBD64, 0xE71E, 0x48A0, {0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17}};
+static const GUID DICTULA_FOLDERID_LocalAppData = {0xF1B32785, 0x6FBA, 0x4FCF, {0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91}};
 static const GUID DICTULA_FOLDERID_RoamingAppData = {0x3EB685DB, 0x65F9, 0x4CF6, {0xA0, 0x3A, 0xE3, 0xEF, 0x65, 0x72, 0x9F, 0x3D}};
 static const GUID DICTULA_CLSID_WICImagingFactory = {0xCACAF262, 0x9370, 0x4615, {0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A}};
 static const GUID DICTULA_IID_IWICImagingFactory = {0xEC5EC8A9, 0xC395, 0x4314, {0x9C, 0x77, 0x54, 0xD7, 0xA9, 0x35, 0xFF, 0x70}};
@@ -936,6 +937,27 @@ size_t dictula_dir_settings(uint8_t *out, size_t cap) {
     CreateDirectoryW(path, NULL);
     wcscat_s(path, MAX_PATH + 32, L"\\");
     return to_utf8(path, out, cap);
+}
+
+size_t dictula_dir_models(uint8_t *out, size_t cap) {
+    PWSTR local = NULL;
+    wchar_t path[MAX_PATH + 32];
+    if (FAILED(SHGetKnownFolderPath(&DICTULA_FOLDERID_LocalAppData, 0, NULL, &local))) return 0;
+    swprintf_s(path, MAX_PATH + 32, L"%ls\\Count Dictula\\models\\", local);
+    CoTaskMemFree(local);
+    return to_utf8(path, out, cap);
+}
+
+size_t dictula_ui_language(uint8_t *out, size_t cap) {
+    wchar_t name[LOCALE_NAME_MAX_LENGTH];
+    if (!LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT), name, LOCALE_NAME_MAX_LENGTH, 0)) return 0;
+    return to_utf8(name, out, cap);
+}
+
+void dictula_open_page(const uint8_t *url, size_t len) {
+    wchar_t *wide = to_wide(url, len);
+    if (wide && wcsncmp(wide, L"https://", 8) == 0) ShellExecuteW(NULL, L"open", wide, NULL, NULL, SW_SHOWNORMAL);
+    free(wide);
 }
 
 static double monitor_scale(HMONITOR monitor) {

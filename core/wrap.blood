@@ -1,35 +1,111 @@
 /// Lays text out in lines, so that the overlay can show the last few and let the rest float away.
 namespace dictula.core
 
-/// A word: the bytes `from..to` of the text, on a line counted from 0, `x` from its start.
+/// A part of the text that stays on one line: the bytes `from..to`. It is a word, or in languages
+/// that write without spaces a character or a few syllables.
+@derive(Copy, Eq, Show)
+pub struct Piece { pub from: u64, pub to: u64, pub spaced: bool }
+
+/// A piece in its place: on a line counted from 0, `x` from its start.
 @derive(Copy, Eq, Show)
 pub struct Word { pub from: u64, pub to: u64, pub line: u64, pub x: f32, pub width: f32 }
 
-/// Places words on lines of at most `width`. `measure` gives the width of a word, `space` is the
-/// width between two. A word wider than a line gets a line to itself. Adding words at the end
-/// never moves the lines before them.
+/// Places the pieces of `text` on lines of at most `width`. `measure` gives the width of a piece,
+/// `space` is the width between two words. A piece wider than a line gets a line to itself. Adding
+/// words at the end never moves the lines before them.
 pub fn wrap(text: str, width: f32, space: f32, measure: |str| -> f32) -> Vec<Word> {
     let words: Vec<Word> = []
     let line: u64 = 0
     let x: f32 = 0.0
-    let at: u64 = 0
-    while at < text.len() {
-        while at < text.len() && is_blank(text.byte(at)) { at += 1 }
-        let from = at
-        while at < text.len() && !is_blank(text.byte(at)) { at += 1 }
-        if from == at { break }
-        let word = text[from..at].clone()
-        let w = measure(word)
+    for p in pieces(text) {
+        let w = measure(text[p.from..p.to].clone())
         if !words.is_empty() {
-            if x + space + w <= width { x += space } else { line += 1; x = 0.0 }
+            let gap = if p.spaced { space } else { 0.0 }
+            if x + gap + w <= width { x += gap } else { line += 1; x = 0.0 }
         }
-        words.push(Word { from, to: at, line, x, width: w })
+        words.push(Word { from: p.from, to: p.to, line, x, width: w })
         x += w
     }
     words
 }
 
-fn is_blank(b: u8) -> bool { b == 32 || b == 10 || b == 13 || b == 9 }
+/// Splits text where a line may break.
+pub fn pieces(text: str) -> Vec<Piece> {
+    let chars: Vec<std.text.Char> = []
+    let starts: Vec<u64> = []
+    let at: u64 = 0
+    for c in text.chars() {
+        chars.push(c)
+        starts.push(at)
+        at += if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+    }
+    starts.push(at)
+    let out: Vec<Piece> = []
+    let i: u64 = 0
+    while i < chars.len() {
+        let spaced = false
+        while i < chars.len() && is_blank(chars[i]) { i += 1; spaced = true }
+        if i == chars.len() { break }
+        let from = i
+        i += 1
+        while i < chars.len() && !is_blank(chars[i]) && !may_break(chars, from, i) { i += 1 }
+        out.push(Piece { from: starts[from], to: starts[i], spaced })
+    }
+    out
+}
+
+fn is_blank(c: std.text.Char) -> bool { c == 32 || c == 10 || c == 13 || c == 9 }
+
+/// Chinese characters and Japanese kana.
+fn is_ideograph(c: std.text.Char) -> bool { (c >= 0x3041 && c <= 0x30FF && c != 0x30FC) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x20000 && c <= 0x3FFFF) }
+
+/// Small kana, which belong to the one before them.
+fn is_small_kana(c: std.text.Char) -> bool {
+    for k in [0x3041u32, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E] { if c == k || c == k + 0x60 { return true } }
+    false
+}
+
+/// Whether a line may break before character `i`, in a piece that starts at `from`.
+fn may_break(chars: [std.text.Char], from: u64, i: u64) -> bool {
+    let c = chars[i]
+    let before = chars[i - 1]
+    if is_ideograph(c) { return !is_small_kana(c) && !is_opening(before) }
+    // A foreign word after an ideograph; punctuation stays with it.
+    if is_ideograph(before) { return std.text.is_alphanumeric(c) && c != 0x30FC }
+    // Thai, Lao, Burmese and Khmer: a few syllables together, never inside of one.
+    i - from >= 8 && starts_syllable(chars, i)
+}
+
+fn is_opening(c: std.text.Char) -> bool { c == 0x28 || c == 0x300A || c == 0x300C || c == 0x300E || c == 0x3010 || c == 0xFF08 || c == 0x201C }
+
+fn starts_syllable(chars: [std.text.Char], i: u64) -> bool {
+    let c = chars[i]
+    let before = chars[i - 1]
+    // Thai and Lao write some vowels before their consonant.
+    let block = c & 0xFFFFFF80
+    if block == 0x0E00 || block == 0x0E80 {
+        let low = c & 0x7F
+        let low_before = before & 0x7F
+        let same = before & 0xFFFFFF80 == block
+        if low >= 0x40 && low <= 0x44 { return true }
+        return low >= 1 && low <= 0x2E && !(same && low_before >= 0x40 && low_before <= 0x44)
+    }
+    // A Burmese consonant that is stacked under another or closes a syllable does not start one.
+    if c >= 0x1000 && c <= 0x102A {
+        let closes = i + 1 == chars.len() || chars[i + 1] == 0x103A || chars[i + 1] == 0x1039
+        return before != 0x1039 && !closes
+    }
+    c >= 0x1780 && c <= 0x17B3 && before != 0x17D2
+}
+
+/// Whether the text is written from right to left: its first letter says so.
+pub fn is_right_to_left(text: str) -> bool {
+    for c in text.chars() {
+        if (c >= 0x590 && c <= 0x8FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFC) { return true }
+        if std.text.is_alphanumeric(c) { return false }
+    }
+    false
+}
 
 /// Minutes and seconds, as in `1:05`.
 pub fn clock(ms: u64) -> str {

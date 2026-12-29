@@ -101,6 +101,37 @@ int32_t dictula_autostart_set(int32_t on);
 /* Folders, with a trailing backslash: the program's own, and the user's settings (created). */
 size_t dictula_dir_app(uint8_t *out, size_t cap);
 size_t dictula_dir_settings(uint8_t *out, size_t cap);
+/* Where downloaded models are kept, ending with a backslash. The folder may not exist yet. */
+size_t dictula_dir_models(uint8_t *out, size_t cap);
+/* The language Windows speaks with the user, such as "de-DE". */
+size_t dictula_ui_language(uint8_t *out, size_t cap);
+/* Opens a web page in the browser. */
+void dictula_open_page(const uint8_t *url, size_t len);
+
+/* Which language is spoken. model is tinylid.bin and vad is silero_vad.onnx; returns 0 if both are good.
+ * Used by one thread. */
+int32_t dictula_ear_open(const uint8_t *model, size_t model_len, const uint8_t *vad, size_t vad_len);
+/* How many of the n samples, 16 kHz mono, are speech. */
+size_t dictula_ear_speech(const float *audio, size_t n);
+/* Writes the likeliest of the comma-separated candidates to out and returns its length, or 0 if nobody speaks. */
+size_t dictula_ear_language(const float *audio, size_t n, const uint8_t *candidates, size_t len, uint8_t *out, size_t cap);
+
+/* Downloads one file of a known size into memory, and wakes the windows as it goes. A new download
+ * replaces the one before. sha256 is written in hexadecimal; a file that differs is thrown away. */
+enum {
+    DICTULA_FETCH_NONE = 0,
+    DICTULA_FETCH_RUNNING = 1,
+    DICTULA_FETCH_READY = 2,
+    DICTULA_FETCH_NO_CONNECTION = 3,
+    DICTULA_FETCH_WRONG_FILE = 4
+};
+void dictula_fetch_start(const uint8_t *url, size_t url_len, uint64_t size, const uint8_t *sha256, size_t sha256_len);
+void dictula_fetch_stop(void);
+uint32_t dictula_fetch_state(void);
+/* Bytes that have arrived. */
+uint64_t dictula_fetch_done(void);
+/* Moves a file that is ready into out and forgets it. Returns its size, or 0 if there is none or it does not fit. */
+size_t dictula_fetch_take(uint8_t *out, size_t cap);
 /* Centre-bottom of the monitor in use, in 1/96 inch units: x in the upper half, y in the lower. */
 uint64_t dictula_overlay_anchor(void);
 /* Height of the main screen without the taskbar, in 1/96 inch units. */

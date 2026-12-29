@@ -1,13 +1,13 @@
 namespace dictula.core
 
 test "settings survive a round trip" {
-    let s = Settings { shortcut: 0x20041, hold: .CapsLock, mouse: .Forward, enter: .Middle, microphone: "mic {1}", language: .Ukrainian, overlay: .Voice, volume: 55, words: "Blood, Dictula" }
+    let s = Settings { shortcut: 0x20041, hold: .CapsLock, mouse: .Forward, enter: .Middle, microphone: "mic {1}", language: "uk", overlay: .Voice, volume: 55, words: "Blood, Dictula" }
     assert Settings.parse(s.to_text()) == s
 }
 
 test "missing and unknown settings fall back to defaults" {
     let s = Settings.parse(r#"{"hold": "Menu", "from_the_future": [1, 2]}"#)
-    assert s.hold == .Menu && s.paste && s.language == .English
+    assert s.hold == .Menu && s.paste && s.language == "en"
 }
 
 test "damaged settings become the defaults" {
@@ -29,11 +29,15 @@ test "a mouse button has one job, the one given last" {
     assert s.mouse == .Back && s.enter == .Off
 }
 
-test "every language is listed once and has a code of its own" {
-    for i in 0..LANGUAGES.len() {
-        assert LANGUAGES[i].code().len() == 2 && !LANGUAGES[i].label().is_empty()
-        for k in 0..i { assert LANGUAGES[k].code() != LANGUAGES[i].code() }
-    }
+test "a language is kept by its code, and the old names still work" {
+    assert Settings.parse(r#"{"language": "Russian"}"#).language == "ru"
+    assert Settings.parse(r#"{"language": "zh-Hant"}"#).language == "zh-Hant"
+    assert Settings.parse(r#"{"language": "Klingon"}"#).language == "en"
+}
+
+test "several languages are kept in their order, without doubles and strangers" {
+    let s = Settings.parse(r#"{"language": " ru, en,xx,ru,,de "}"#)
+    assert s.language == "ru,en,de" && s.languages() == ["ru", "en", "de"]
 }
 
 test "the word list skips blanks" {

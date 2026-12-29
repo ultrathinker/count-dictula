@@ -19,11 +19,11 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["dictula_*", "tinyasr_*"]
         windows: Link {
-            c_sources: ["native/host_win.c"]
+            c_sources: ["native/host_win.c", "native/fetch_win.c", "native/ear.c"]
             include_dirs: ["native"]
             c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE"]
             lib_dirs: ["native/lib"]
-            libs: ["tinyasr", "user32", "shell32", "ole32", "advapi32", "winmm", "propsys", "ntdll", "userenv", "ws2_32", "bcrypt", "synchronization"]
+            libs: ["tinyasr", "user32", "shell32", "ole32", "advapi32", "winmm", "propsys", "ntdll", "userenv", "ws2_32", "bcrypt", "winhttp", "synchronization"]
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
         }
     } }

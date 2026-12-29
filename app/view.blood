@@ -2,7 +2,7 @@
 namespace dictula
 
 pub const SETTINGS_W: f32 = 660.0
-pub const SETTINGS_H: f32 = HEADER + 12.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE + BOTTOM
+pub const SETTINGS_H: f32 = HEADER + 13.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE + BOTTOM
 pub const OVERLAY_W: f32 = 600.0
 pub const OVERLAY_H: f32 = 152.0
 /// Without the words the overlay is a small pill, wider when it has something to say.
@@ -20,15 +20,13 @@ const PAD: f32 = 10.0
 const GAP: f32 = 9.0
 
 /// How many lines each section has, from the top.
-const SECTIONS: [u64; 4] = [4, 2, 4, 2]
+const SECTIONS: [u64; 4] = [4, 3, 4, 2]
 
 fn section_height(rows: u64) -> f32 { HEAD + rows.to_f32() * ROW + PAD * 2.0 }
 
 const HOLD_LABELS: [str; 5] = ["Off", "Right Ctrl", "Right Alt", "Caps Lock", "Menu key"]
 const MOUSE_LABELS: [str; 4] = ["Off", "Back button", "Forward button", "Middle button"]
 const OVERLAY_LABELS: [str; 3] = ["The words", "My voice", "Nothing"]
-/// Up to this many choices fit side by side; more of them become a list.
-const SIDE_BY_SIDE: u64 = 3
 
 const CARD_W: f32 = SETTINGS_W - EDGE * 2.0 - 6.0 - (TUBE_W - 3.0)
 
@@ -145,9 +143,10 @@ fn page(s: State, mut v: ui.View<Msg>) {
             line(mut v, "mic", "Microphone", "") { mut v =>
                 pick_list(mut v, "mic", s.mic_names, s.mic_at, s.menu == .Mic, 330.0, .Open(.Mic)) { i => .Mic(i) }
             }
-            line(mut v, "language", "I speak", "") { mut v =>
+            line(mut v, "language", "I speak", "one or more") { mut v =>
                 language_choice(s, mut v)
             }
+            model_line(s, mut v)
         }
         section(mut v, s, 2, "WRITING") { mut v =>
             toggle(mut v, "paste", "Type into the window I am in", st.paste, .Paste)
@@ -168,17 +167,50 @@ fn page(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+/// Languages that work now come first, then the others with the size of their download.
 fn language_choice(s: State, mut v: ui.View<Msg>) {
+    let order: Vec<u64> = []
     let labels: Vec<str> = []
-    let chosen: u64 = 0
-    for i in 0..dictula.core.LANGUAGES.len() {
-        labels.push(dictula.core.LANGUAGES[i].label())
-        if dictula.core.LANGUAGES[i] == s.settings.language { chosen = i }
+    let notes: Vec<str> = []
+    let chosen: Vec<u64> = []
+    for here in [true, false] {
+        for i in 0..dictula.core.LANGUAGES.len() {
+            let language = dictula.core.LANGUAGES[i]
+            if s.has_model(language.model) != here { continue }
+            if s.picks.contains(i) { chosen.push(order.len()) }
+            order.push(i)
+            labels.push(language.label.clone())
+            notes.push(if here { "" } else { "${dictula.core.megabytes(dictula.core.MODELS[language.model].size)} MB" })
+        }
     }
-    if labels.len() <= SIDE_BY_SIDE {
-        choices(mut v, "language", labels, chosen, 300.0) { i => .Language(i) }
-    } else {
-        pick_list(mut v, "language", labels, .Some(chosen), s.menu == .Language, 300.0, .Open(.Language)) { i => .Language(i) }
+    let names: Vec<str> = []
+    for i in s.picks { names.push(dictula.core.LANGUAGES[i].label.clone()) }
+    pick_several(mut v, "language", std.text.join(names, ", "), labels, notes, chosen, s.menu == .Language, 330.0, .Open(.Language)) { i => .Language(order[i]) }
+}
+
+/// What the chosen languages need: nothing, a download, or a little patience.
+fn model_line(s: State, mut v: ui.View<Msg>) {
+    let missing = s.missing_model()
+    let model = missing ?? dictula.core.LANGUAGES[if s.picks.is_empty() { 0 } else { s.picks[0] }].model
+    let size = dictula.core.megabytes(dictula.core.MODELS[model].size)
+    v.row("model", ui.Box { h: .Fixed { pt: ROW }, align: .Center, gap: 10.0 }) { mut v =>
+        v.text("label", "Model", v.style(ui.Style { color: .Some(ink()) }))
+        if missing.is_none() {
+            v.space()
+            v.text("serves", if s.picks.len() > 1 { "TinyASR hears which one you speak" } else { "TinyASR for ${dictula.core.languages_of(model)}" }, v.style(ui.Style { color: .Some(muted()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+        } else if s.fetch_state == FETCH_RUNNING {
+            v.space()
+            v.text("done", "${s.fetch_done / 1_000_000} of $size MB", v.style(ui.Style { color: .Some(muted()) }))
+            blood_bar(mut v, "bar", s.fetch_done.to_f32() / std.num.max(dictula.core.MODELS[model].size, 1).to_f32(), 200.0, s.focused)
+            round_button(mut v, "stop", "Stop the download", 0.0, 0.0, 24.0, .StopFetch) { mut c, ink => cross(mut c, 12.0, 12.0, 3.4, ink) }
+        } else {
+            let link = v.style(ui.Style { color: .Some(rgb(0xE8707F)), hover_color: .Some(rgb(0xFFB3BE)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(0.0, 6.0), font: ui.Font.sized(11.5, ui.FACE_REGULAR) })
+            v.button_box("page", "TinyASR on GitHub", .Hug, .Fixed { pt: 30.0 }, link, .Page)
+            v.space()
+            if s.fetch_state == FETCH_NO_CONNECTION { v.text("trouble", "No connection", v.style(ui.Style { color: .Some(rgb(0xFF8A96)) })) }
+            else if s.fetch_state != FETCH_NONE { v.text("trouble", "The file is damaged", v.style(ui.Style { color: .Some(rgb(0xFF8A96)) })) }
+            plain_button(mut v, "fetch", if s.fetch_state == FETCH_NONE { "Download $size MB" } else { "Try again" }, .Fetch)
+        }
     }
 }
 
@@ -221,6 +253,7 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
     let words = dictula.core.wrap(text, TEXT_W, space) { word => v.measure_text(word, font) }
     if words.is_empty() { return }
     let last = words[words.len() - 1].line
+    let leftward = dictula.core.is_right_to_left(text)
     let up = std.num.max(v.spring("up", if last > 2 { (last - 2).to_f32() } else { 0.0 }, motion.GLIDE), 0.0)
     // Above the three lines there is room for two more, where they fade.
     let top = OVERLAY_H - 18.0 - LINE_H * 3.0 - up * LINE_H
@@ -234,7 +267,8 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
         let heat = if notice || empty { 0.0 } else { s.glow.heat(i, now) }
         let lead = if heat > 0.0 { s.glow.lead(i, now) } else { 0.0 }
         let line_y = top + w.line.to_f32() * LINE_H
-        if heat > 0.0 { haze(mut v, "haze$i", TEXT_X + w.x, line_y + LINE_H * 0.5 + 1.0, w.width, heat * faded, lead, OVERLAY_W, OVERLAY_H) }
+        let x = TEXT_X + if leftward { TEXT_W - w.x - w.width } else { w.x }
+        if heat > 0.0 { haze(mut v, "haze$i", x, line_y + LINE_H * 0.5 + 1.0, w.width, heat * faded, lead, OVERLAY_W, OVERLAY_H) }
         let word = text[w.from..w.to]
         // Pale copies all around the letters blur into a glow of their own shape.
         if heat > 0.02 {
@@ -242,11 +276,11 @@ fn spoken(s: State, mut v: ui.View<Msg>) {
             for k in 0..8u64 {
                 let turn = k.to_f32() * 0.7853982
                 let out = (if k % 2 == 0 { 2.0 } else { 1.2 }) * (1.0 - 0.45 * lead)
-                word_at(mut v, "glow$i.$k", word, TEXT_X + w.x + std.f32.cos(turn) * out, line_y + std.f32.sin(turn) * out, glow)
+                word_at(mut v, "glow$i.$k", word, x + std.f32.cos(turn) * out, line_y + std.f32.sin(turn) * out, glow)
             }
         }
         let color = if empty { muted() } else { ui.Color.mix_srgb(rgb(0xDCCBD1), rgb(0xFFFFFF), std.f32.sqrt(heat)) }
-        word_at(mut v, "word$i", word, TEXT_X + w.x, line_y, v.style(ui.Style { color: .Some(color), font, opacity: faded * faded * shown }))
+        word_at(mut v, "word$i", word, x, line_y, v.style(ui.Style { color: .Some(color), font, opacity: faded * faded * shown }))
     }
 }
 

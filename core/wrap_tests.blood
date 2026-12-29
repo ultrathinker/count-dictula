@@ -43,6 +43,47 @@ test "more words never move earlier lines" {
     }
 }
 
+/// The pieces of `text`, with a bar between them.
+fn split(text: str) -> str {
+    let out = ""
+    for p in pieces(text) {
+        if !out.is_empty() { out.push(if p.spaced { " " } else { "|" }) }
+        out.push(text[p.from..p.to])
+    }
+    out
+}
+
+test "Chinese and Japanese break between characters, punctuation stays" {
+    assert split("我们说，好。") == "我|们|说，|好。"
+    assert split("きょうは") == "きょ|う|は"
+    assert split("用 Windows 写") == "用 Windows 写"
+}
+
+test "Thai breaks between syllables only, and not too often" {
+    let text = "สวัสดีครับผมเขียนทุกคำ"
+    let parts = pieces(text)
+    assert parts.len() > 1 && parts[parts.len() - 1].to == text.len()
+    // A piece starts with a consonant or with a vowel that is written before one.
+    for p in parts {
+        let low = std.text.decode_char(text, p.from).c & 0x7F
+        assert low <= 0x2E || (low >= 0x40 && low <= 0x44)
+    }
+}
+
+test "other languages break at spaces only" {
+    assert split("Bonjour, Count!  مرحبا 한국어") == "Bonjour, Count! مرحبا 한국어"
+}
+
+test "a language without spaces fills lines too" {
+    let words = wrap("我们说好", 2.0, 1.0) { w => 1.0 }
+    assert words.len() == 4 && words[1].line == 0 && words[2].line == 1 && words[2].x == 0.0 && words[3].x == 1.0
+}
+
+test "the first letter tells the direction" {
+    assert is_right_to_left("“مرحبا Count") && is_right_to_left("1 ש") == false
+    assert !is_right_to_left("Count مرحبا") && !is_right_to_left("")
+}
+
 test "the clock shows minutes and seconds" {
     assert clock(0) == "0:00" && clock(13_900) == "0:13" && clock(65_000) == "1:05" && clock(600_000) == "10:00"
 }

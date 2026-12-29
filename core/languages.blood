@@ -1,0 +1,192 @@
+/// The languages TinyASR knows, and the model file each one needs.
+namespace dictula.core
+
+/// One model file, packed with gzip. It serves a few languages.
+pub struct ModelFile {
+    pub name: str
+    /// Bytes to download, and after unpacking.
+    pub size: u64
+    pub unpacked: u64
+    pub sha256: str
+}
+
+pub struct Language {
+    /// The name people read.
+    pub label: str
+    /// The recognizer's name for it.
+    pub code: str
+    /// Its place in `MODELS`.
+    pub model: u64
+}
+
+/// Where the files come from: TinyASR at the commit that the program is built with.
+pub const MODELS_URL: str = "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/"
+pub const MODELS_PAGE: str = "https://github.com/dkaraush/tinyasr#models"
+
+/// The first one comes with the program.
+pub const MODELS: [ModelFile; 37] = [
+    ModelFile { name: "en-ru-uk", size: 33_400_935, unpacked: 38_257_705, sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53" }
+    ModelFile { name: "am", size: 36_730_123, unpacked: 41_182_851, sha256: "51a75b6df8bdc1b1d220015c5a9849499dfe63b8e1c59b7e9d4fa5777f6bb827" }
+    ModelFile { name: "ar", size: 31_288_207, unpacked: 47_732_701, sha256: "5fe1ead077de58c3ad899b9ca8f25bf64797872ca8f8a380d41a8ed927e8cbb4" }
+    ModelFile { name: "be", size: 36_771_925, unpacked: 41_182_431, sha256: "550c75a2e67f7d9a8f9a294a30d174ea3d4e6823035ce7905581f034c406f744" }
+    ModelFile { name: "bg-sr-hr-bs-sl-mk", size: 36_792_926, unpacked: 41_178_617, sha256: "633afa5ce0d5f8395bf340c40d74135e8c688e9039d7a29b2f3793ceb1fe55a9" }
+    ModelFile { name: "bn", size: 35_834_382, unpacked: 40_115_488, sha256: "acf676cdf33b97072f83224a5af7af105f1a4d86d7e448b6a4afc5d387cba791" }
+    ModelFile { name: "el", size: 35_845_004, unpacked: 40_113_843, sha256: "d3f8672c1908d2bcc34c92ee33b32ea89deea0c0e94559b923d5b4a7f3cc2361" }
+    ModelFile { name: "en-es-it-pt", size: 32_201_841, unpacked: 36_923_569, sha256: "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20" }
+    ModelFile { name: "en-km", size: 30_127_841, unpacked: 34_618_350, sha256: "3c967ecf85208ef859f8610084df306b844f01a82f072aeda1413f960774d590" }
+    ModelFile { name: "fa", size: 35_815_700, unpacked: 40_114_515, sha256: "aaec798b1752cac92070a21f76ade1eb5773d118990345006f92891978a81514" }
+    ModelFile { name: "fr-de", size: 32_274_593, unpacked: 37_013_290, sha256: "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226" }
+    ModelFile { name: "gu-bn-pa-si-or-as", size: 38_290_793, unpacked: 42_788_832, sha256: "5199fb8981ed019731d7baa1b078043607814b9c10ee76f0ef741a4583d9c83d" }
+    ModelFile { name: "he", size: 37_799_563, unpacked: 42_249_722, sha256: "dcda824d137c690816796803af6dfccaab82beb3a1d9387e446803b12aa2d365" }
+    ModelFile { name: "hi-mr-ur", size: 31_845_599, unpacked: 42_916_681, sha256: "5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840" }
+    ModelFile { name: "hu-fi-et", size: 37_774_766, unpacked: 42_240_304, sha256: "1a9748a89206e1dd0d34111d36e9c26e6ce81118da9258287601adcaaebca353" }
+    ModelFile { name: "id-ms", size: 31_307_751, unpacked: 37_020_915, sha256: "6182c427226c7ac59e92690fb86cde8414eba8ecb41af1d048bfb19d0e552756" }
+    ModelFile { name: "ja", size: 38_764_152, unpacked: 43_302_166, sha256: "a45ae9ceefd835f445129186d305162ee40a2c7603b2c8bd762e4a51cbb303d7" }
+    ModelFile { name: "ka-hy", size: 36_813_389, unpacked: 41_183_471, sha256: "28977ea8f4dae34968e1bc8f717dc8c34773fdbad97e5991c4fa369e22e5d73b" }
+    ModelFile { name: "kk-ky", size: 37_766_871, unpacked: 42_249_763, sha256: "8cebf29c2f128fbbeed46a93681f47303dc80d0418a723671ba56fe2c2da1f06" }
+    ModelFile { name: "ko", size: 37_771_646, unpacked: 42_241_406, sha256: "90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0" }
+    ModelFile { name: "ku", size: 36_787_172, unpacked: 41_178_347, sha256: "9036cad19914bbdef6e57e75632c397bfea8a38fa2c247ac07098deb73e4b04a" }
+    ModelFile { name: "lt-lv", size: 36_807_639, unpacked: 41_175_992, sha256: "908d833e27a77289c20ff114b9567e45836d33eb7b79af037df649906b7d6991" }
+    ModelFile { name: "mn", size: 36_715_471, unpacked: 41_184_009, sha256: "4ad0c074a4996f2e7de27a96504b5967fb53dc218b1c701c7c7b34d87f50f295" }
+    ModelFile { name: "my", size: 35_838_550, unpacked: 40_117_529, sha256: "d0deec7b8c745e5f66424c3b98e745d300b0c5f881372a040216dfcbdffda7ce" }
+    ModelFile { name: "nl-sv-no-da-is-af", size: 38_278_216, unpacked: 42_774_575, sha256: "f3953e13b986071c11fc333ae6d9ca973fc0a67e9364fb5203e4ac7082e8d234" }
+    ModelFile { name: "pl-cs-sk", size: 31_813_790, unpacked: 39_697_123, sha256: "571550b959e5214de3d8426db75cf108eda63bb532795200c32f0838fbb91849" }
+    ModelFile { name: "ro-sq", size: 36_809_390, unpacked: 41_175_750, sha256: "3ded1e7a2330cf38ebabbf1521d90f91ab6f3c32fbf01be009910fc190546d91" }
+    ModelFile { name: "ta-te-kn-ml", size: 38_749_394, unpacked: 43_324_246, sha256: "650a602c38c3472f0edc7aed79419fa059dc1b8887dc2e49e2333503add04853" }
+    ModelFile { name: "tg", size: 36_742_404, unpacked: 41_182_427, sha256: "33eaf337b15c98673606e8865be06aa5847c329aed16fd623ac80cdf46592785" }
+    ModelFile { name: "th-lo", size: 36_804_890, unpacked: 41_183_271, sha256: "eb8454822468b5d6b84846cd51ad92b1714278d435cefb818f8b43de68916e5c" }
+    ModelFile { name: "tk", size: 36_778_359, unpacked: 41_178_490, sha256: "17c8a03f92f6a80f3d20536fea81b685b8fe801f7b2226c767cf0f27fb27c967" }
+    ModelFile { name: "tr-az", size: 31_313_514, unpacked: 37_020_527, sha256: "84120b4649fa4d0d44888ef149d03cac9e4cdfd895d3dd17739f07cc63c85f67" }
+    ModelFile { name: "tt-ba", size: 37_754_690, unpacked: 42_248_672, sha256: "ef115fb5378a2dfed47504c39383fb64a57561fdc417044e1732a2959b7feb7c" }
+    ModelFile { name: "uz", size: 34_192_850, unpacked: 39_151_265, sha256: "525696fb30a35ca5adb5615faec55553f451b9c2aa5401b33fa15bec2ae833b6" }
+    ModelFile { name: "vi", size: 36_794_081, unpacked: 41_179_177, sha256: "3181dd5e2382c447fb09e204b90dd43f5cf93d44dab32ee20bb2b162cee139bb" }
+    ModelFile { name: "yue", size: 39_728_127, unpacked: 44_359_429, sha256: "8e7cce5aed5c546930259bb7f0eb5073b72194c2a403775b5b30e00c32fec29e" }
+    ModelFile { name: "zh", size: 37_248_441, unpacked: 49_852_403, sha256: "5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea" }
+]
+
+/// In alphabetical order.
+pub const LANGUAGES: [Language; 80] = [
+    Language { label: "Afrikaans", code: "af", model: 24 }
+    Language { label: "Albanian", code: "sq", model: 26 }
+    Language { label: "Amharic", code: "am", model: 1 }
+    Language { label: "Arabic", code: "ar", model: 2 }
+    Language { label: "Armenian", code: "hy", model: 17 }
+    Language { label: "Assamese", code: "as", model: 11 }
+    Language { label: "Azerbaijani", code: "az", model: 31 }
+    Language { label: "Bashkir", code: "ba", model: 32 }
+    Language { label: "Belarusian", code: "be", model: 3 }
+    Language { label: "Bengali", code: "bn", model: 5 }
+    Language { label: "Bosnian", code: "bs", model: 4 }
+    Language { label: "Bulgarian", code: "bg", model: 4 }
+    Language { label: "Burmese", code: "my", model: 23 }
+    Language { label: "Cantonese", code: "yue", model: 35 }
+    Language { label: "Chinese (Simplified)", code: "zh-Hans", model: 36 }
+    Language { label: "Chinese (Traditional)", code: "zh-Hant", model: 36 }
+    Language { label: "Croatian", code: "hr", model: 4 }
+    Language { label: "Czech", code: "cs", model: 25 }
+    Language { label: "Danish", code: "da", model: 24 }
+    Language { label: "Dutch", code: "nl", model: 24 }
+    Language { label: "English", code: "en", model: 0 }
+    Language { label: "Estonian", code: "et", model: 14 }
+    Language { label: "Finnish", code: "fi", model: 14 }
+    Language { label: "French", code: "fr", model: 10 }
+    Language { label: "Georgian", code: "ka", model: 17 }
+    Language { label: "German", code: "de", model: 10 }
+    Language { label: "Greek", code: "el", model: 6 }
+    Language { label: "Gujarati", code: "gu", model: 11 }
+    Language { label: "Hebrew", code: "he", model: 12 }
+    Language { label: "Hindi", code: "hi", model: 13 }
+    Language { label: "Hungarian", code: "hu", model: 14 }
+    Language { label: "Icelandic", code: "is", model: 24 }
+    Language { label: "Indonesian", code: "id", model: 15 }
+    Language { label: "Italian", code: "it", model: 7 }
+    Language { label: "Japanese", code: "ja", model: 16 }
+    Language { label: "Japanese (Hiragana)", code: "ja-Hira", model: 16 }
+    Language { label: "Japanese (Katakana)", code: "ja-Kana", model: 16 }
+    Language { label: "Kannada", code: "kn", model: 27 }
+    Language { label: "Kazakh", code: "kk", model: 18 }
+    Language { label: "Khmer", code: "km", model: 8 }
+    Language { label: "Korean", code: "ko", model: 19 }
+    Language { label: "Kurdish (Kurmanji)", code: "ku-Kurmanji", model: 20 }
+    Language { label: "Kurdish (Sorani)", code: "ku-Sorani", model: 20 }
+    Language { label: "Kyrgyz", code: "ky", model: 18 }
+    Language { label: "Lao", code: "lo", model: 29 }
+    Language { label: "Latvian", code: "lv", model: 21 }
+    Language { label: "Lithuanian", code: "lt", model: 21 }
+    Language { label: "Macedonian", code: "mk", model: 4 }
+    Language { label: "Malay", code: "ms", model: 15 }
+    Language { label: "Malayalam", code: "ml", model: 27 }
+    Language { label: "Marathi", code: "mr", model: 13 }
+    Language { label: "Mongolian", code: "mn", model: 22 }
+    Language { label: "Norwegian (Bokmål)", code: "no", model: 24 }
+    Language { label: "Norwegian (Nynorsk)", code: "no-Nynorsk", model: 24 }
+    Language { label: "Odia", code: "or", model: 11 }
+    Language { label: "Persian", code: "fa", model: 9 }
+    Language { label: "Polish", code: "pl", model: 25 }
+    Language { label: "Portuguese", code: "pt", model: 7 }
+    Language { label: "Punjabi", code: "pa", model: 11 }
+    Language { label: "Romanian", code: "ro", model: 26 }
+    Language { label: "Russian", code: "ru", model: 0 }
+    Language { label: "Serbian (Cyrillic)", code: "sr", model: 4 }
+    Language { label: "Serbian (Latin)", code: "sr_latn", model: 4 }
+    Language { label: "Sinhala", code: "si", model: 11 }
+    Language { label: "Slovak", code: "sk", model: 25 }
+    Language { label: "Slovenian", code: "sl", model: 4 }
+    Language { label: "Spanish", code: "es", model: 7 }
+    Language { label: "Swedish", code: "sv", model: 24 }
+    Language { label: "Tajik", code: "tg", model: 28 }
+    Language { label: "Tamil", code: "ta", model: 27 }
+    Language { label: "Tatar", code: "tt", model: 32 }
+    Language { label: "Telugu", code: "te", model: 27 }
+    Language { label: "Thai", code: "th", model: 29 }
+    Language { label: "Turkish", code: "tr", model: 31 }
+    Language { label: "Turkmen", code: "tk", model: 30 }
+    Language { label: "Ukrainian", code: "uk", model: 0 }
+    Language { label: "Urdu", code: "ur", model: 13 }
+    Language { label: "Uzbek", code: "uz-Latn", model: 33 }
+    Language { label: "Uzbek (Cyrillic)", code: "uz-Cyrl", model: 33 }
+    Language { label: "Vietnamese", code: "vi", model: 34 }
+]
+
+/// The place of a language in `LANGUAGES`, by its code.
+pub fn language_at(code: str) -> Option<u64> {
+    for i in 0..LANGUAGES.len() { if LANGUAGES[i].code == code { return .Some(i) } }
+    .None
+}
+
+/// The language of a Windows locale such as `de-AT` or `zh-Hant-TW`.
+pub fn language_for_locale(locale: str) -> Option<u64> {
+    let parts: Vec<str> = []
+    for part in locale.split("-") { parts.push(part.clone()) }
+    if parts.is_empty() || parts[0].is_empty() { return .None }
+    let has = false
+    for name in ["Hant", "TW", "HK", "MO"] { for part in parts { if part == name { has = true } } }
+    let latin = false
+    for part in parts { if part == "Latn" { latin = true } }
+    let code = match parts[0] {
+        "zh" => if has { "zh-Hant" } else { "zh-Hans" }
+        "sr" => if latin { "sr_latn" } else { "sr" }
+        "uz" => if latin { "uz-Latn" } else { "uz-Cyrl" }
+        "ku" => "ku-Sorani"
+        "nb" => "no"
+        "nn" => "no-Nynorsk"
+        other => other.clone()
+    }
+    language_at(code)
+}
+
+/// The languages one model file serves, such as `French, German`. Variants of a language count once.
+pub fn languages_of(model: u64) -> str {
+    let out: Vec<str> = []
+    for language in LANGUAGES {
+        if language.model != model { continue }
+        let name = language.label.clone()
+        let bracket = name.find(" (") ?? name.len()
+        name = name[0..bracket].clone()
+        if out.is_empty() || out[out.len() - 1] != name { out.push(name.clone()) }
+    }
+    std.text.join(out, ", ")
+}
+
+/// Bytes as people read them: whole megabytes, rounded up.
+pub fn megabytes(bytes: u64) -> u64 { (bytes + 999_999) / 1_000_000 }

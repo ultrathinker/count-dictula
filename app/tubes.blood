@@ -296,6 +296,21 @@ pub fn blood_slider(mut v: ui.View<Msg>, key: str, label: str, percent: u32, wid
     }
 }
 
+/// A tube that fills with blood, `part` from 0 to 1.
+pub fn blood_bar(mut v: ui.View<Msg>, key: str, part: f32, width: f32, flowing: bool) {
+    v.canvas(key, ui.Size.new(width, 26.0)) { mut c, _ =>
+        let y: f32 = 13.0
+        let full = 11.0 + (width - 22.0) * std.num.clamp(part, 0.0, 1.0)
+        rod(mut c, at(11.0, y), at(width - 11.0, y), GLASS, rgb(0x6B3848))
+        rod(mut c, at(11.0, y), at(width - 11.0, y), INSIDE, rgb(0x1A0A12))
+        if part > 0.0 {
+            rod(mut c, at(11.0, y), at(full, y), INSIDE, blood_color())
+            bubbles(mut c, at(11.0, y), at(full, y), 4, INSIDE, flowing, 5)
+        }
+        rod(mut c, at(14.0, y - 5.0), at(width - 14.0, y - 5.0), 1.6, rgb(0xFFC9D0).with_alpha(0.25))
+    }
+}
+
 /// How loud the voice was lately, faint across the whole card, for the words to lie over. It moves
 /// from right to left; new sound rises and old sound sinks into the dark near the edges.
 pub fn voice(mut v: ui.View<Msg>, strip: dictula.core.Strip, width: f32, height: f32) {

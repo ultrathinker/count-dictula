@@ -13,6 +13,12 @@ pub const TRAY_BUSY: u32 = 2
 pub const DAMASK: u32 = 0
 pub const CORNER: u32 = 1
 
+/// `Host.fetch_state` answers.
+pub const FETCH_NONE: u32 = 0
+pub const FETCH_RUNNING: u32 = 1
+pub const FETCH_READY: u32 = 2
+pub const FETCH_NO_CONNECTION: u32 = 3
+
 pub shareable extern service Host {
     fn start(separate: i32) -> i32 = "dictula_host_start"
     fn quit_other() -> i32 = "dictula_host_quit_other"
@@ -43,6 +49,17 @@ pub shareable extern service Host {
     fn autostart_set(on: i32) -> i32 = "dictula_autostart_set"
     fn dir_app(mut out: [u8]) -> u64 = "dictula_dir_app"
     fn dir_settings(mut out: [u8]) -> u64 = "dictula_dir_settings"
+    fn dir_models(mut out: [u8]) -> u64 = "dictula_dir_models"
+    fn ui_language(mut out: [u8]) -> u64 = "dictula_ui_language"
+    fn open_page(url: [u8]) -> () = "dictula_open_page"
+    fn fetch_start(url: [u8], size: u64, sha256: [u8]) -> () = "dictula_fetch_start"
+    fn fetch_stop() -> () = "dictula_fetch_stop"
+    fn fetch_state() -> u32 = "dictula_fetch_state"
+    fn fetch_done() -> u64 = "dictula_fetch_done"
+    fn fetch_take(mut out: [u8]) -> u64 = "dictula_fetch_take"
+    fn ear_open(model: [u8], vad: [u8]) -> i32 = "dictula_ear_open"
+    fn ear_speech(audio: [f32]) -> u64 = "dictula_ear_speech"
+    fn ear_language(audio: [f32], candidates: [u8], mut out: [u8]) -> u64 = "dictula_ear_language"
     fn overlay_anchor() -> u64 = "dictula_overlay_anchor"
     fn crest(mut rgba: [u8], size: u32) -> u64 = "dictula_crest"
     fn ornament(mut rgba: [u8], which: u32, color: u32, flip: u32, width: u32, height: u32) -> u64 = "dictula_ornament"

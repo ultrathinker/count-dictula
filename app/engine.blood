@@ -30,28 +30,16 @@ fn set_phase(board: std.sync.Shared<std.sync.Mutex<Board>>, phase: Phase) needs 
 
 fn now_ms() -> u64 { std.perf.now_ns() / 1_000_000 }
 
-/// One recording, from the first sample to the text.
-struct Recording {
-    session: Option<Session> = .None
-    heard: dictula.core.Transcript = dictula.core.Transcript {}
-}
-
-fn Recording.take(mut r: Recording, board: std.sync.Shared<std.sync.Mutex<Board>>, pcm: [f32]) needs { Host, Speech } {
-    let .Some(session) = r.session else { return }
-    r.heard.hear(events(Speech.push(session, pcm)))
-    let text = r.heard.text()
+fn take(mut r: Recording, ears: Ears, settings: dictula.core.Settings, board: std.sync.Shared<std.sync.Mutex<Board>>, pcm: [f32]) needs { Host, Speech } {
+    r.hear(ears, settings, pcm)
+    let text = r.text()
     board.with_mutex { mut b => b.text = text.clone() }
     Host.ui_wake()
 }
 
-fn Recording.close(mut r: Recording) needs { Speech } {
-    if r.session is .Some(session) { Speech.close(session) }
-    r.session = .None
-}
-
 /// Recognizes the rest of the recording and writes the text where the user is typing. After `.Send`
 /// it presses Enter too, which sends the message in a chat.
-fn finish(mut r: Recording, how: dictula.core.Action, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) needs { Host, Speech } {
+fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) needs { Host, Speech } {
     // From here on the overlay stays only if there are words to finish.
     set_phase(board, .Writing)
     // People let go of the key on the last syllable, so listen a moment longer.
@@ -59,16 +47,15 @@ fn finish(mut r: Recording, how: dictula.core.Action, board: std.sync.Shared<std
     while now_ms() < until {
         let n = Host.mic_read(mut pcm, 40)
         if n < 0 { break }
-        r.take(board, pcm.view_of()[0..n.to_u64()])
+        take(mut r, ears, settings, board, pcm.view_of()[0..n.to_u64()])
     }
     loop {
         let n = Host.mic_read(mut pcm, 0)
         if n <= 0 { break }
-        r.take(board, pcm.view_of()[0..n.to_u64()])
+        take(mut r, ears, settings, board, pcm.view_of()[0..n.to_u64()])
     }
     Host.mic_close()
-    if r.session is .Some(session) { r.heard.hear(events(Speech.finish(session))) }
-    let text = r.heard.text()
+    let text = r.finish(mut ears, settings)
     if text.trim().is_empty() {
         Host.play(dictula.core.Cue.Nothing.samples(settings.volume), dictula.core.RATE)
     } else {
@@ -82,20 +69,14 @@ fn finish(mut r: Recording, how: dictula.core.Action, board: std.sync.Shared<std
 }
 
 /// Runs until the windows ask to quit.
-pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, dir: str) needs { Host, Speech } {
-    let models = match load_models(dir) {
-        .Ok(m) => m
-        .Err(why) => {
-            notify(board, "The speech model did not load: $why")
-            set_phase(board, .Broken)
-            return
-        }
-    }
-    set_phase(board, .Ready)
+pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) needs { Host, Speech, std.sys.Fs } {
+    let ears = Ears.new()
+    // The languages that `ears` were prepared for.
+    let prepared = ""
     let settings = dictula.core.Settings {}
     let settings_id: u64 = 0
     let trigger = dictula.core.Trigger.Idle
-    let recording = Recording {}
+    let recording = Recording.none()
     let pcm = Vec.filled<f32>(3200, 0.0)
     while true {
         let (quit, id) = board.with_mutex { mut b => (b.quit, b.settings_id) }
@@ -105,9 +86,25 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, dir: str) needs { H
             settings_id = id
             Host.keys_set(settings.shortcut, settings.hold.code(), settings.mouse.code(), settings.enter.code())
         }
+        // Other languages may need other models. Never during a recording, which uses these.
+        if trigger is .Idle && (settings.language != prepared || Host.fetch_state() == FETCH_READY) {
+            set_phase(board, .Loading)
+            prepared = settings.language.clone()
+            let trouble = ears.prepare(folders, settings.languages())
+            if !trouble.is_empty() { notify(board, trouble) }
+            // A download that nobody wanted after all.
+            if Host.fetch_state() == FETCH_READY { Host.fetch_stop() }
+            set_phase(board, if ears.languages.is_empty() { .Broken } else { .Ready })
+        }
         let wait: u32 = match trigger { .Idle => 60_000, .Waiting { .. } => 20, _ => 0 }
         let event = dictula.core.Event.from_code(Host.event_wait(wait))
         let action = trigger.step(event, now_ms())
+        if ears.languages.is_empty() {
+            if trigger is .Idle { continue }
+            trigger = .Idle
+            notify(board, "Choose a language in the settings first")
+            continue
+        }
         match action {
             .None => {}
             .Prepare => {
@@ -121,7 +118,7 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, dir: str) needs { H
                     notify(board, "The microphone could not be opened")
                     continue
                 }
-                recording = Recording { session: open_session(models, settings) }
+                recording = Recording.start(ears, settings)
                 board.with_mutex { mut b => b.text = "" }
                 Host.play(dictula.core.Cue.Start.samples(settings.volume), dictula.core.RATE)
                 Host.cancel_key(1)
@@ -129,7 +126,7 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, dir: str) needs { H
             }
             .Finish | .Write | .Send => {
                 Host.cancel_key(0)
-                finish(mut recording, action, board, settings, mut pcm)
+                finish(mut recording, mut ears, action, board, settings, mut pcm)
             }
             .Drop => {
                 Host.cancel_key(0)
@@ -144,9 +141,9 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, dir: str) needs { H
                 trigger = .Idle
                 Host.cancel_key(0)
                 notify(board, "The microphone was disconnected")
-                finish(mut recording, .Finish, board, settings, mut pcm)
+                finish(mut recording, mut ears, .Finish, board, settings, mut pcm)
             } else {
-                recording.take(board, pcm.view_of()[0..n.to_u64()])
+                take(mut recording, ears, settings, board, pcm.view_of()[0..n.to_u64()])
             }
         }
     }
