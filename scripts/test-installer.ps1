@@ -11,7 +11,12 @@ if ((Test-Path $app) -or (Test-Path (Join-Path $env:APPDATA 'Count Dictula')) -o
 
 function Assert($ok, $what) { if (-not $ok) { throw "FAILED: $what" }; "ok: $what" }
 function Autostart { (Get-ItemProperty $run -ErrorAction SilentlyContinue).'Count Dictula' }
-function Install { (Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait).ExitCode }
+$log = Join-Path $root 'build\setup.log'
+function Install {
+    $code = (Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"" -PassThru -Wait).ExitCode
+    if ($code -ne 0) { Get-Content $log -Tail 25 | Write-Host }
+    $code
+}
 function Running { @(Get-Process count-dictula -ErrorAction SilentlyContinue).Count }
 
 Assert ((Install) -eq 0) 'installs without administrator rights'
@@ -34,11 +39,14 @@ $p = Start-Process $exe -ArgumentList '--transcribe', "`"$wav`"", 'en' -Redirect
 $text = Get-Content -Raw $out
 Assert ($p.ExitCode -eq 0 -and $text -match 'write down every word') "recognizes speech: $text"
 
-Start-Process $exe -ArgumentList '--tray'
-Start-Sleep 5
-Assert ((Running) -eq 1) 'stays in the tray'
-Assert ((Install) -eq 0) 'installs over a running copy'
-Assert ((Running) -eq 0) 'the running copy was asked to quit'
+# Several times, because a copy that lets go of its files too late does so only now and then.
+foreach ($pause in 5000, 3000, 2000) {
+    Start-Process $exe -ArgumentList '--tray'
+    Start-Sleep -Milliseconds $pause
+    if ($pause -eq 5000) { Assert ((Running) -eq 1) 'stays in the tray' }
+    Assert ((Install) -eq 0) "installs over a copy that has run for $pause ms"
+    Assert ((Running) -eq 0) 'that copy has quit'
+}
 
 Start-Process $exe -ArgumentList '--tray'
 Start-Sleep 5

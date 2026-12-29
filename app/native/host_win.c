@@ -417,7 +417,8 @@ static DWORD WINAPI host_thread(void *ready) {
     WNDCLASSEXW cls = {.cbSize = sizeof cls, .lpfnWndProc = host_proc, .hInstance = GetModuleHandleW(NULL), .lpszClassName = HOST_CLASS};
     RegisterClassExW(&cls);
     g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
-    g_host_window = CreateWindowExW(WS_EX_TOOLWINDOW, HOST_CLASS, APP_NAME, WS_POPUP, 0, 0, 0, 0, NULL, NULL, cls.hInstance, NULL);
+    /* Others look for this window by its name, and must not find a copy on trial. */
+    g_host_window = CreateWindowExW(WS_EX_TOOLWINDOW, HOST_CLASS, g_single ? APP_NAME : APP_NAME L" on trial", WS_POPUP, 0, 0, 0, 0, NULL, NULL, cls.hInstance, NULL);
     if (g_host_window) {
         /* A copy started without administrator rights must still be able to ask for the settings. */
         ChangeWindowMessageFilterEx(g_host_window, WM_SHOW_SETTINGS, MSGFLT_ALLOW, NULL);
@@ -437,21 +438,30 @@ static DWORD WINAPI host_thread(void *ready) {
 }
 
 int32_t dictula_host_quit_other(void) {
-    for (int tries = 0; tries < 50; tries++) {
+    HWND other = NULL;
+    /* A copy that has only just started has no window yet. */
+    for (int tries = 0; !other && tries < 50; tries++) {
         HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\CountDictula.Running");
         if (!running) return 0;
         CloseHandle(running);
-        HWND other = FindWindowW(HOST_CLASS, NULL);
-        if (other && tries % 10 == 0) PostMessageW(other, WM_ENDSESSION, TRUE, 0);
-        Sleep(100);
+        other = FindWindowW(HOST_CLASS, APP_NAME);
+        if (!other) Sleep(100);
     }
-    return 1;
+    DWORD pid = 0;
+    if (!other || !GetWindowThreadProcessId(other, &pid)) return 1;
+    /* The process itself must end: until then Windows keeps its file from being replaced. */
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!process) return GetLastError() == ERROR_INVALID_PARAMETER ? 0 : 1;
+    PostMessageW(other, WM_ENDSESSION, TRUE, 0);
+    DWORD ended = WaitForSingleObject(process, 30000);
+    CloseHandle(process);
+    return ended == WAIT_OBJECT_0 ? 0 : 1;
 }
 
 int32_t dictula_host_start(int32_t separate) {
     if (!separate) g_single = CreateMutexW(NULL, FALSE, L"Local\\CountDictula.Running");
     if (!separate && (GetLastError() == ERROR_ALREADY_EXISTS || (!g_single && GetLastError() == ERROR_ACCESS_DENIED))) {
-        HWND other = FindWindowW(HOST_CLASS, NULL);
+        HWND other = FindWindowW(HOST_CLASS, APP_NAME);
         if (other) {
             AllowSetForegroundWindow(ASFW_ANY);
             PostMessageW(other, WM_SHOW_SETTINGS, 0, 0);
