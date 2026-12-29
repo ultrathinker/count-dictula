@@ -54,7 +54,8 @@ info*, then *Run anyway*. `SHA256SUMS.txt` in the release lets you check the fil
 2. Open him. His settings have a button that asks macOS for what he needs: the microphone, to hear you, and *Accessibility*, to notice his keys and to type into other programs.
 3. Click into any text field, press <kbd>Control</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>, talk, and press it again.
 
-You need macOS 15 or later and a Mac with Apple silicon.
+You need macOS 15 or later and a Mac with Apple silicon. The disk image is signed, and Apple has
+checked it.
 
 ## Keys
 

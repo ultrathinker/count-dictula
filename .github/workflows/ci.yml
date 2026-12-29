@@ -135,7 +135,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, mac]
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -148,24 +148,11 @@ jobs:
           name: installer
           path: dist
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: disk-image
-          path: dist
-
-      - name: One list of checksums
-        working-directory: dist
-        run: |
-          sha256sum *-setup.exe *.dmg > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: |
-            dist/*-setup.exe
-            dist/*.dmg
+          subject-path: dist/*-setup.exe
 
-      # A draft: a person looks at it before it goes out.
+      # A draft: a person adds the disk image, which is signed on a Mac, and looks at it before it goes out.
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}

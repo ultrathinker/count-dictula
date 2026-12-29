@@ -133,7 +133,7 @@ fn page(s: State, mut v: ui.View<Msg>) {
     v.row("header", ui.Box { h: .Fixed { pt: HEADER }, align: .Start, gap: 16.0 }) { mut v =>
         crest(mut v, s.art.crest)
         v.row("words", ui.Box { h: .Fixed { pt: CREST - 14.0 }, align: .Center }) { mut v =>
-            v.col("names", ui.Box { gap: 2.0 }) { mut v =>
+            v.col("names", ui.Box { w: .Fixed { pt: 290.0 }, gap: 2.0 }) { mut v =>
                 v.text("name", "Count Dictula", v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(23.0, ui.FACE_BOLD) }))
                 v.text("slogan", "Offline voice typing, written in Blood", v.style(ui.Style { color: .Some(muted()) }))
             }

@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 - Count Dictula for macOS 15 and later on Apple silicon
 
 ## [0.1.0] - 2026-12-29
@@ -20,5 +22,6 @@ The first release.
 - An overlay with the words, only the voice, or none
 - An installer that needs no administrator rights
 
-[Unreleased]: https://github.com/ultrathinker/count-dictula/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ultrathinker/count-dictula/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ultrathinker/count-dictula/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ultrathinker/count-dictula/releases/tag/v0.1.0
