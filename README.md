@@ -33,9 +33,16 @@ you are still talking. Everything runs on your own processor: no cloud, no accou
 - **Two looks.** The crypt, or a plain window like the settings of your own system, light or dark. A button at the top of the settings changes between them at once.
 - **Out of the way.** He lives in the tray, or in the menu bar of a Mac. The overlay can show the words, only your voice, or nothing.
 
+<h2 align="center">Normal View</h2>
+
 <p align="center">
-  <img src="docs/screenshots/settings.webp" width="400" alt="The settings window in the crypt of the Count">
-  <img src="docs/screenshots/settings-plain.webp" width="400" alt="The same settings in the plain look">
+  <img src="docs/screenshots/settings.webp" width="600" alt="The settings window in the crypt of the Count">
+</p>
+
+<h2 align="center">Boring View</h2>
+
+<p align="center">
+  <img src="docs/screenshots/settings-plain.webp" width="600" alt="The same settings in the plain look">
 </p>
 
 ## Install on Windows
