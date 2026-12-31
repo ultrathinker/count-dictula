@@ -1,0 +1,55 @@
+/// How large the settings window is. People change to a projector or a remote screen while it is open or
+/// minimized, and then the system may leave it at its old size though everything in it has grown.
+namespace dictula.core
+
+@derive(Copy, Eq, Show)
+pub struct Extent { pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
+/// Room for a window on its screen, in points, and how many pixels a point has.
+@derive(Copy, Eq, Show)
+pub struct Room { pub w: f32 = 0.0, pub h: f32 = 0.0, pub scale: f32 = 0.0 }
+
+/// The title of the window, and a little air above and below.
+const FRAME: f32 = 48.0
+
+pub struct Fit {
+    /// The page needs this width.
+    pub page_w: f32
+    /// The size that the window should have wherever there is room for it: that of the page, or what the user
+    /// made of it.
+    pub wish: Extent
+    /// The screen that the window was last fitted to, and its size there.
+    priv room: Room = Room {}
+    priv seen: Option<Extent> = .None
+}
+
+pub fn Fit.new(page: Extent) -> Fit { Fit { page_w: page.w, wish: page } }
+
+fn near(a: Extent, b: Extent) -> bool { (a.w - b.w).abs() < 1.5 && (a.h - b.h).abs() < 1.5 }
+
+/// The size to give the window, which is `now` large on a screen with this `room`. None if it is right.
+pub fn Fit.next(mut f: Fit, now: Extent, room: Room) -> Option<Extent> {
+    if room.w <= 0.0 || room.h <= 0.0 { return .None }
+    let moved = room != f.room
+    f.room = room
+    if !moved {
+        let .Some(seen) = f.seen else {
+            // This is what came of the last attempt. Another one would not do better.
+            f.seen = .Some(now)
+            return .None
+        }
+        if near(now, seen) { return .None }
+        if now.w > f.page_w - 1.5 && now.h < room.h + 1.5 {
+            f.seen = .Some(now)
+            f.wish = now
+            return .None
+        }
+    }
+    let size = Extent { w: std.num.max(f.page_w, std.num.min(f.wish.w, room.w)), h: std.num.min(f.wish.h, room.h - FRAME) }
+    if near(now, size) {
+        f.seen = .Some(now)
+        return .None
+    }
+    f.seen = .None
+    .Some(size)
+}

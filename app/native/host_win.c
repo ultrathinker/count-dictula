@@ -442,6 +442,7 @@ static LRESULT CALLBACK host_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == PBT_APMSUSPEND) PostThreadMessageW(g_keys_thread, WM_LET_GO, 0, 0);
             if (wp == PBT_APMRESUMEAUTOMATIC) PostThreadMessageW(g_keys_thread, WM_HOOKS, 0, 0);
             return TRUE;
+        case WM_DISPLAYCHANGE: dictula_ui_wake(); return 0; /* the settings may have to fit another screen */
         case WM_SHOW_SETTINGS: send_ui_event(DICTULA_UI_SETTINGS); return 0;
         case WM_CLOSE: DestroyWindow(window); return 0;
         case WM_QUERYENDSESSION: return TRUE;
@@ -1067,6 +1068,38 @@ uint32_t dictula_screen_height(void) {
     MONITORINFO info = {.cbSize = sizeof info};
     if (!GetMonitorInfoW(monitor, &info)) return 720;
     return (uint32_t)((info.rcWork.bottom - info.rcWork.top) / monitor_scale(monitor));
+}
+
+/* The settings window, if it has a size of its own now. */
+static HWND settings_window(void) {
+    HWND window = NULL;
+    while ((window = FindWindowExW(NULL, window, L"BloodUiWindowClass", APP_NAME)) != NULL) {
+        if (GetWindowThreadProcessId(window, NULL) == g_ui_thread) break;
+    }
+    if (!window || !IsWindowVisible(window) || IsIconic(window) || IsZoomed(window)) return NULL;
+    return GetWindowLongPtrW(window, GWL_STYLE) & WS_THICKFRAME ? window : NULL;
+}
+
+uint64_t dictula_window_size(void) {
+    HWND window = settings_window();
+    RECT inside;
+    UINT dpi = window ? GetDpiForWindow(window) : 0;
+    if (!dpi || !GetClientRect(window, &inside)) return 0;
+    return (uint64_t)MulDiv(inside.right, 96, (int)dpi) << 32 | (uint32_t)MulDiv(inside.bottom, 96, (int)dpi);
+}
+
+void dictula_window_resize(uint32_t width, uint32_t height) {
+    HWND window = settings_window();
+    RECT inside, frame;
+    MONITORINFO info = {.cbSize = sizeof info};
+    UINT dpi = window ? GetDpiForWindow(window) : 0;
+    if (!dpi || !GetClientRect(window, &inside) || !GetWindowRect(window, &frame)) return;
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info)) return;
+    LONG w = MulDiv((int)width, (int)dpi, 96) + frame.right - frame.left - inside.right;
+    LONG h = MulDiv((int)height, (int)dpi, 96) + frame.bottom - frame.top - inside.bottom;
+    LONG x = max(min(frame.left, info.rcWork.right - w), info.rcWork.left);
+    LONG y = max(min(frame.top, info.rcWork.bottom - h), info.rcWork.top);
+    SetWindowPos(window, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 uint64_t dictula_overlay_anchor(void) {

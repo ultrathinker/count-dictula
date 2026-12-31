@@ -93,23 +93,56 @@ static void press_first_shortcut(void) { /* Control + Shift + Space */
     post(kVK_Control, false, 0);
 }
 
-/* Presses the button at the top of the settings that changes the look. */
-static void click_look(void) {
+/* Where the settings are, or an empty rectangle if they are not on the screen. The overlay is lower. */
+static CGRect settings_frame(void) {
     NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
     for (NSDictionary *window in windows) {
         CGRect bounds;
         CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(__bridge id)kCGWindowBounds], &bounds);
-        if ([window[(__bridge id)kCGWindowOwnerPID] intValue] != g_count.processIdentifier || bounds.size.width < 600) continue;
-        CGPoint at = {CGRectGetMaxX(bounds) - 110, CGRectGetMinY(bounds) + 74};
-        CGEventType const steps[] = {kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp};
-        for (int i = 0; i < 3; i++) {
-            CGEventRef event = CGEventCreateMouseEvent(NULL, steps[i], at, kCGMouseButtonLeft);
-            CGEventPost(kCGHIDEventTap, event);
-            CFRelease(event);
-            usleep(60000);
-        }
-        return;
+        if ([window[(__bridge id)kCGWindowOwnerPID] intValue] == g_count.processIdentifier && bounds.size.width > 600 && bounds.size.height > 300) return bounds;
     }
+    return CGRectZero;
+}
+
+/* Presses the button at the top of the settings that changes the look. */
+static void click_look(void) {
+    CGRect bounds = settings_frame();
+    if (CGRectIsEmpty(bounds)) return;
+    CGPoint at = {CGRectGetMaxX(bounds) - 110, CGRectGetMinY(bounds) + 74};
+    CGEventType const steps[] = {kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp};
+    for (int i = 0; i < 3; i++) {
+        CGEventRef event = CGEventCreateMouseEvent(NULL, steps[i], at, kCGMouseButtonLeft);
+        CGEventPost(kCGHIDEventTap, event);
+        CFRelease(event);
+        usleep(60000);
+    }
+}
+
+/* Puts the settings into the Dock. */
+static void minimize(void) {
+    AXUIElementRef program = AXUIElementCreateApplication(g_count.processIdentifier);
+    CFTypeRef windows = NULL;
+    AXUIElementCopyAttributeValue(program, kAXWindowsAttribute, &windows);
+    for (id window in (__bridge NSArray *)windows) AXUIElementSetAttributeValue((__bridge AXUIElementRef)window, kAXMinimizedAttribute, kCFBooleanTrue);
+    if (windows) CFRelease(windows);
+    CFRelease(program);
+}
+
+/* Opens the program again while it runs, which shows the settings. */
+static void reopen(void) {
+    NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithProcessIdentifier:g_count.processIdentifier];
+    NSAppleEventDescriptor *event = [NSAppleEventDescriptor appleEventWithEventClass:kCoreEventClass eventID:kAEReopenApplication targetDescriptor:target returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
+    [event sendEventWithOptions:NSAppleEventSendNoReply timeout:5 error:nil];
+}
+
+/* A size of the screen that is too low for the settings, if it has one. */
+static CGDisplayModeRef low_mode(void) CF_RETURNS_RETAINED {
+    NSArray *modes = CFBridgingRelease(CGDisplayCopyAllDisplayModes(CGMainDisplayID(), NULL));
+    for (id mode in modes) {
+        size_t height = CGDisplayModeGetHeight((__bridge CGDisplayModeRef)mode);
+        if (height >= 600 && height <= 800 && CGDisplayModeGetWidth((__bridge CGDisplayModeRef)mode) >= 800) return CGDisplayModeRetain((__bridge CGDisplayModeRef)mode);
+    }
+    return NULL;
 }
 
 static bool file_says(NSString *path, NSString *what) {
@@ -275,6 +308,25 @@ int main(int argc, const char *argv[]) {
         check(wait_for(5, ^{ return file_says(first, @"\"look\":\"Dracula\""); }), @"and back again");
         rest(1);
         picture(@"settings-again.png");
+
+        CGRect page = settings_frame();
+        minimize();
+        check(wait_for(5, ^{ return (bool)!shows(true); }), @"the settings can be minimized");
+        reopen();
+        check(wait_for(5, ^{ return shows(true); }), @"opening them again brings them back");
+        rest(1);
+        check(CGSizeEqualToSize(settings_frame().size, page.size), @"as large as before");
+        CGDisplayModeRef usual = CGDisplayCopyDisplayMode(CGMainDisplayID()), low = low_mode();
+        if (low) {
+            CGDisplaySetDisplayMode(CGMainDisplayID(), low, NULL);
+            rest(4);
+            CGRect now = settings_frame(), screen = CGDisplayBounds(CGMainDisplayID());
+            picture(@"settings-low.png");
+            check(now.size.width == page.size.width && CGRectGetMaxY(now) <= CGRectGetMaxY(screen), [NSString stringWithFormat:@"they fit a screen of %.0f x %.0f: %@", screen.size.width, screen.size.height, NSStringFromRect(now)]);
+            CGDisplaySetDisplayMode(CGMainDisplayID(), usual, NULL);
+            rest(4);
+            check(CGSizeEqualToSize(settings_frame().size, page.size), [NSString stringWithFormat:@"and have their size again on the usual screen: %@, was %@", NSStringFromRect(settings_frame()), NSStringFromRect(page)]);
+        } else printf("skipped: this screen has no low mode\n");
         [[NSRunningApplication runningApplicationWithProcessIdentifier:g_count.processIdentifier] terminate];
         check(wait_for(10, ^{ return (bool)!g_count.running; }), @"it quits when macOS asks, with the settings open");
     }

@@ -149,6 +149,11 @@ size_t dictula_fetch_take(uint8_t *out, size_t cap);
 uint64_t dictula_overlay_anchor(void);
 /* Height of the main screen without the taskbar or the Dock, in points. */
 uint32_t dictula_screen_height(void);
+/* The size of the settings window without its frame, in points: the width in the upper half, the height in
+ * the lower. 0 if it is closed, minimized or as large as the screen. */
+uint64_t dictula_window_size(void);
+/* Gives it another size and keeps it on its screen. */
+void dictula_window_resize(uint32_t width, uint32_t height);
 /* The crest, `size` pixels square: straight-alpha RGBA. Returns the bytes written, or 0. */
 size_t dictula_crest(uint8_t *rgba, size_t cap, uint32_t size);
 /* An ornament in one colour (0xRRGGBB), straight-alpha RGBA. flip: 1 left to right, 2 upside down.

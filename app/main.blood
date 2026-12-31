@@ -114,7 +114,10 @@ fn State.overlay_size(s: State) -> ui.Size {
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let theme = s.skin().theme
     if s.settings_open {
-        sh.window_with(.Settings, "Count Dictula", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size.new(SETTINGS_W, s.window_h) }, theme })
+        sh.window_with(.Settings, "Count Dictula", ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.Size.new(SETTINGS_W, s.window_h), min: .Some(ui.Size.new(SETTINGS_W, SETTINGS_MIN_H)) }
+            theme
+        })
         sh.on_close(.CloseSettings)
         sh.on_change { w => .Window { info: w } }
     }
@@ -349,6 +352,24 @@ fn refresh(mut s: State, mut done: Applied, board: std.sync.Shared<std.sync.Mute
     s.flow += passed * pace
 }
 
+/// Keeps the settings window as large as its page, or as the user made it, when it comes to another screen.
+fn fit_window(mut r: ui.app.Runner<Win, Msg>, mut fit: dictula.core.Fit, mac: bool) needs { Host, ui.WindowHost } {
+    if !r.is_open(.Settings) { fit = page_fit(mac); return }
+    let size = Host.window_size()
+    if size == 0 { return }
+    let now = dictula.core.Extent { w: (size >> 32).to_f32(), h: (size & 0xFFFFFFFF).to_f32() }
+    let room = dictula.core.Room {}
+    let _ = r.with_window(.Settings) { mut w =>
+        if w.window_display() is .Some(screen) {
+            let area = screen.visible_rect()
+            room = dictula.core.Room { w: area.w, h: area.h, scale: screen.scale }
+        }
+    }
+    if fit.next(now, room) is .Some(right) { Host.window_resize(right.w.to_u32(), right.h.to_u32()) }
+}
+
+fn page_fit(mac: bool) -> dictula.core.Fit { dictula.core.Fit.new(dictula.core.Extent { w: SETTINGS_W, h: settings_h(mac) }) }
+
 /// Gives the settings window its pictures, as sharp as the screen is. `of` is the window that has
 /// them and the scale they were made for, in percent.
 fn load_art(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut of: (u64, u64)) needs { Host, ui.WindowHost } {
@@ -400,13 +421,19 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
     r.set_quit_policy(.Explicit)
     let smooth = false
     let art_of: (u64, u64) = (0, 0)
+    let fit = page_fit(s.mac)
     while r.next(mut s, shell, draw, on) {
         // Command + Q, or the Mac is shutting down.
         if r.quit_requested() { r.request_quit() }
         loop {
             match Host.ui_event() {
                 0 => break
-                1 => { open_settings(mut s, folders); done.autostart = s.autostart }
+                1 => {
+                    // If it is open it may be minimized, or behind other windows.
+                    if s.settings_open { let _ = r.with_window(.Settings) { mut w => w.set_visible(true) } }
+                    open_settings(mut s, folders)
+                    done.autostart = s.autostart
+                }
                 2 => r.request_quit()
                 3 => {
                     let keys = Host.shortcut_recorded()
@@ -416,6 +443,7 @@ fn windows(board: std.sync.Shared<std.sync.Mutex<Board>>, move s: State, file: s
                 _ => {}
             }
         }
+        fit_window(mut r, mut fit, s.mac)
         load_art(mut r, mut s, mut art_of)
         if r.find_slot(.Settings) is .Some(slot) {
             // Blood flows as well at 30 frames a second as at 240, for less work.

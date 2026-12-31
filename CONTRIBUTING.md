@@ -56,9 +56,10 @@ build\app\count-dictula.exe --settings trial.json --microphone recording.wav
 ```
 
 The last one runs beside your own Count Dictula, with settings and downloaded models of its own.
-`scripts\test-dictation.ps1` dictates into a window with real key presses, and
-`scripts\test-installer.ps1` installs and removes the program. Both, and `scripts/mac/test-dictation.sh`, are
-meant for a machine that nobody is using, and the CI runs them.
+`scripts\test-dictation.ps1` dictates into a window with real key presses, `scripts\test-screen.ps1` changes
+the scale of the screen while the settings are open, and `scripts\test-installer.ps1` installs and removes the
+program. All of them, and `scripts/mac/test-dictation.sh`, are meant for a machine that nobody is using, and the
+CI runs them.
 
 ## Style
 

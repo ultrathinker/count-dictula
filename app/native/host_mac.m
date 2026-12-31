@@ -497,6 +497,8 @@ static _Atomic uint32_t g_tray_state;
     CFRunLoopPerformBlock(g_keys_loop, kCFRunLoopDefaultMode, ^{ let_go(); });
     CFRunLoopWakeUp(g_keys_loop);
 }
+/* The settings may have to fit another screen. */
+- (void)onScreens { dictula_ui_wake(); }
 - (void)onReopen:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
     (void)event;
     (void)reply;
@@ -607,6 +609,7 @@ int32_t dictula_host_start(int32_t separate) {
         [notes addObserver:g_menu selector:@selector(onAway) name:@"com.apple.screenIsLocked" object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
         [system addObserver:g_menu selector:@selector(onAway) name:NSWorkspaceWillSleepNotification object:nil];
         [system addObserver:g_menu selector:@selector(onAway) name:NSWorkspaceSessionDidResignActiveNotification object:nil];
+        [NSNotificationCenter.defaultCenter addObserver:g_menu selector:@selector(onScreens) name:NSApplicationDidChangeScreenParametersNotification object:nil];
         if (!separate) {
             [notes addObserver:g_menu selector:@selector(onSettings) name:SHOW_NOTE object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
             [notes addObserver:g_menu selector:@selector(onQuit) name:QUIT_NOTE object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
@@ -933,6 +936,35 @@ int32_t dictula_is_mac(void) { return 1; }
 
 uint32_t dictula_screen_height(void) {
     @autoreleasepool { return (uint32_t)NSScreen.screens.firstObject.visibleFrame.size.height; }
+}
+
+/* The settings window, if it has a size of its own now. */
+static NSWindow *settings_window(void) {
+    for (NSWindow *window in NSApp.windows) {
+        if (![window.title isEqualToString:APP_NAME] || !window.visible || window.miniaturized) continue;
+        if (!(window.styleMask & NSWindowStyleMaskFullScreen)) return window;
+    }
+    return nil;
+}
+
+uint64_t dictula_window_size(void) {
+    @autoreleasepool {
+        NSSize size = settings_window().contentView.bounds.size;
+        return (uint64_t)(uint32_t)lround(size.width) << 32 | (uint32_t)lround(size.height);
+    }
+}
+
+void dictula_window_resize(uint32_t width, uint32_t height) {
+    @autoreleasepool {
+        NSWindow *window = settings_window();
+        if (!window.screen) return;
+        NSRect frame = window.frame, area = window.screen.visibleFrame;
+        NSSize inside = window.contentView.bounds.size;
+        CGFloat w = frame.size.width + width - inside.width, h = frame.size.height + height - inside.height;
+        CGFloat x = MAX(MIN(NSMinX(frame), NSMaxX(area) - w), NSMinX(area));
+        CGFloat top = MIN(MAX(NSMaxY(frame), NSMinY(area) + h), NSMaxY(area));
+        [window setFrame:NSMakeRect(x, top - h, w, h) display:YES];
+    }
 }
 
 uint64_t dictula_overlay_anchor(void) {

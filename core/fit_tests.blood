@@ -1,0 +1,60 @@
+namespace dictula.core
+
+const PAGE: Extent = Extent { w: 660.0, h: 829.0 }
+/// A monitor at 125 %, a projector at 175 %, and a small laptop.
+const MONITOR: Room = Room { w: 3072.0, h: 1680.0, scale: 1.25 }
+const PROJECTOR: Room = Room { w: 2194.0, h: 1186.0, scale: 1.75 }
+const LAPTOP: Room = Room { w: 1280.0, h: 720.0, scale: 1.5 }
+
+fn extent(w: f32, h: f32) -> Extent { Extent { w, h } }
+
+test "a window of the right size is left alone" {
+    let f = Fit.new(PAGE)
+    for _ in 0..3u64 { assert f.next(PAGE, MONITOR) is .None }
+}
+
+test "a window that kept its pixels on a screen with larger ones gets its size back" {
+    let f = Fit.new(PAGE)
+    let _ = f.next(PAGE, MONITOR)
+    assert f.next(extent(471.0, 592.0), PROJECTOR) == .Some(PAGE)
+    assert f.next(PAGE, PROJECTOR) is .None
+    // And back to smaller pixels.
+    assert f.next(extent(924.0, 1160.0), MONITOR) == .Some(PAGE)
+}
+
+test "the same if the window shrinks only after the screen has changed" {
+    let f = Fit.new(PAGE)
+    let _ = f.next(PAGE, MONITOR)
+    assert f.next(PAGE, PROJECTOR) is .None
+    assert f.next(extent(471.0, 592.0), PROJECTOR) == .Some(PAGE)
+}
+
+test "on a low screen the window is lower, and grows again elsewhere" {
+    let f = Fit.new(PAGE)
+    let low = extent(660.0, 672.0)
+    assert f.next(PAGE, LAPTOP) == .Some(low)
+    assert f.next(low, LAPTOP) is .None
+    assert f.next(low, MONITOR) == .Some(PAGE)
+}
+
+test "the size that the user chose is kept from screen to screen" {
+    let f = Fit.new(PAGE)
+    let _ = f.next(PAGE, MONITOR)
+    let own = extent(900.0, 700.0)
+    assert f.next(own, MONITOR) is .None
+    assert f.next(extent(643.0, 500.0), PROJECTOR) == .Some(own)
+    assert f.next(own, PROJECTOR) is .None
+}
+
+test "a window that cannot have its size is not pushed again and again" {
+    let f = Fit.new(PAGE)
+    let narrow = Room { w: 600.0, h: 500.0, scale: 2.0 }
+    assert f.next(PAGE, narrow) == .Some(extent(660.0, 452.0))
+    for _ in 0..3u64 { assert f.next(extent(600.0, 452.0), narrow) is .None }
+}
+
+test "nothing happens while there is no screen" {
+    let f = Fit.new(PAGE)
+    assert f.next(extent(100.0, 100.0), Room {}) is .None
+    assert f.next(PAGE, MONITOR) is .None
+}
