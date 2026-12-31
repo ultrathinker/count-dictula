@@ -1,3 +1,5 @@
+[![BloodPkg](https://bloodpkg.org/badge/ultrathinker/count-dictula.svg)](https://bloodpkg.org/pkg/ultrathinker/count-dictula/)
+
 <p align="center">
   <img src="branding/icon-1024.png" width="160" alt="The crest of Count Dictula: a pale profile against a golden moon">
 </p>
