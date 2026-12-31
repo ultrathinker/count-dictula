@@ -1,7 +1,7 @@
 /// Count Dictula: offline voice typing for Windows and macOS.
 Package {
     name: "dictula"
-    version: "0.3.0"
+    version: "0.3.1"
     entry: "dictula.main"
     deps: [
         Dep { name: "dictula.core" }

@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-31
+
+### Fixed
+
+- The settings are no longer cut off when you go over to a screen with another scale, such as a projector,
+  while they are minimized. They also become lower on a low screen and have their usual size again afterwards
+- The settings cannot be made so narrow that the controls are cut off
+- A click on the icon in the tray or the menu bar brings back the settings if they are minimized or behind
+  other windows
+
 ## [0.3.0] - 2026-12-30
 
 ### Added
@@ -45,7 +55,8 @@ The first release.
 - An overlay with the words, only the voice, or none
 - An installer that needs no administrator rights
 
-[Unreleased]: https://github.com/ultrathinker/count-dictula/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ultrathinker/count-dictula/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/ultrathinker/count-dictula/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ultrathinker/count-dictula/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ultrathinker/count-dictula/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ultrathinker/count-dictula/releases/tag/v0.1.0
