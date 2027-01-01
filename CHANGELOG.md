@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+### Added
+
+- Music fades while you talk and comes back afterwards. A tenth of it stays in the background, or nothing, or
+  all of it if you choose *Normal* in the new line *Music while I talk*. On Windows this is done to each
+  program that makes sound, on a Mac to the volume of the loudspeakers. Programs in a call are left alone
+
 ## [0.3.1] - 2026-12-31
 
 ### Fixed
@@ -55,7 +63,8 @@ The first release.
 - An overlay with the words, only the voice, or none
 - An installer that needs no administrator rights
 
-[Unreleased]: https://github.com/ultrathinker/count-dictula/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/ultrathinker/count-dictula/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ultrathinker/count-dictula/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/ultrathinker/count-dictula/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ultrathinker/count-dictula/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ultrathinker/count-dictula/compare/v0.1.0...v0.2.0

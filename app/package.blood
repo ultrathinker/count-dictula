@@ -1,7 +1,7 @@
 /// Count Dictula: offline voice typing for Windows and macOS.
 Package {
     name: "dictula"
-    version: "0.3.1"
+    version: "0.4.0"
     entry: "dictula.main"
     deps: [
         Dep { name: "dictula.core" }
@@ -19,7 +19,7 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["dictula_*", "tinyasr_*"]
         windows: Link {
-            c_sources: ["native/host_win.c", "native/fetch_win.c", "native/ear.c"]
+            c_sources: ["native/host_win.c", "native/fetch_win.c", "native/sounds_win.c", "native/ear.c"]
             include_dirs: ["native"]
             c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE"]
             lib_dirs: ["native/lib"]
@@ -27,7 +27,7 @@ Package {
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
         }
         macos: Link {
-            c_sources: ["native/host_mac.m", "native/fetch_mac.m", "native/ear.c"]
+            c_sources: ["native/host_mac.m", "native/fetch_mac.m", "native/sounds_mac.c", "native/ear.c"]
             include_dirs: ["native"]
             c_flags: ["-std=c23", "-fobjc-arc"]
             lib_dirs: ["native/lib"]
