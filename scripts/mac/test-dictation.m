@@ -175,18 +175,22 @@ static bool shows(bool settings) {
 
 static bool listening(void) { return shows(false); }
 
-/* The volume of the loudspeakers, or -1 if there are none whose volume can be changed. */
-static float loudness(void) {
+/* The volume of the loudspeakers in decibels, 0 at most, or 1 if they have none that can be changed. */
+static float decibels(void) {
     AudioObjectPropertyAddress which = {kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
-    AudioObjectPropertyAddress volume = {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
+    AudioObjectPropertyAddress slider = {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
     AudioObjectID device = kAudioObjectUnknown;
-    Float32 value = 0;
     UInt32 size = sizeof device;
     Boolean settable = false;
-    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &which, 0, NULL, &size, &device) != noErr) return -1;
-    if (AudioObjectIsPropertySettable(device, &volume, &settable) != noErr || !settable) return -1;
-    size = sizeof value;
-    return AudioObjectGetPropertyData(device, &volume, 0, NULL, &size, &value) == noErr ? value : -1;
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &which, 0, NULL, &size, &device) != noErr) return 1;
+    if (AudioObjectIsPropertySettable(device, &slider, &settable) != noErr || !settable) return 1;
+    for (UInt32 element = 0; element < 2; element++) {
+        AudioObjectPropertyAddress volume = {kAudioDevicePropertyVolumeDecibels, kAudioObjectPropertyScopeOutput, element};
+        Float32 value = 0;
+        size = sizeof value;
+        if (AudioObjectHasProperty(device, &volume) && AudioObjectGetPropertyData(device, &volume, 0, NULL, &size, &value) == noErr) return value;
+    }
+    return 1;
 }
 
 static bool written(void) { return [g_text.string containsString:@"write down every word"]; }
@@ -249,14 +253,17 @@ int main(int argc, const char *argv[]) {
         post(kVK_RightOption, false, 0);
         check(wait_for(15, ^{ return written(); }), @"holding the right Option key listens until it comes up");
 
-        const float loud = loudness();
-        if (loud > 0.02f) {
+        const float loud = decibels();
+        if (loud <= 0) {
             NSTask *music = [NSTask launchedTaskWithLaunchPath:@"/bin/sh" arguments:@[ @"-c", @"for i in 1 2 3 4 5; do /usr/bin/afplay -v 0.01 \"$0\"; done", recording ]];
             rest(1);
             press_shortcut();
-            check(wait_for(5, ^{ return (bool)(loudness() < loud * 0.6f); }), @"music becomes quiet");
+            rest(2.5);
+            const float quiet = decibels();
+            check(fabsf(loud - 20 - quiet) < 2, [NSString stringWithFormat:@"music becomes quiet, a tenth is 20 decibels less: %.1f, then %.1f", loud, quiet]);
             press(kVK_Escape);
-            check(wait_for(5, ^{ return (bool)(fabsf(loudness() - loud) < 0.01f); }), [NSString stringWithFormat:@"and comes back as loud as it was: %.3f", loud]);
+            rest(3);
+            check(fabsf(decibels() - loud) < 0.5f, [NSString stringWithFormat:@"and comes back as loud as it was: %.1f", decibels()]);
             [music terminate];
         } else printf("skipped: no loudspeakers with a volume\n");
 
