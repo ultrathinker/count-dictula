@@ -1,0 +1,134 @@
+/// Turns the sound of other programs down while somebody dictates, and up again afterwards. Nobody may be
+/// left with a silent player, so the usual volumes are also written down until they are back.
+namespace dictula.core
+
+/// What a program, or a loudspeaker, is called by the system, and how loud it is from 0 to 1.
+@derive(std.Json, Eq, Show)
+pub struct Sound { pub id: str, pub volume: f32 }
+
+/// A volume to set: the place in the list of sounds, the usual volume, and how much of it shall be left. What
+/// that means for the volume depends on the system, for only some have sliders that go by decibels.
+@derive(Copy, Eq, Show)
+pub struct Turn { pub at: u64, pub usual: f32, pub part: f32 }
+
+/// How long it takes to become quiet, and to come back.
+const DOWN_MS: f32 = 1200.0
+const UP_MS: f32 = 2000.0
+/// Less than this is as good as silent.
+const SILENT: f32 = 0.005
+
+/// `set` is the volume it was given when the fade was over.
+struct Turned { id: str, usual: f32, at: Option<u64> = .None, set: Option<f32> = .None }
+
+pub struct Hush {
+    priv turned: Vec<Turned> = []
+    /// Volumes of programs that were closed, or of headphones that were put away, before they were back.
+    priv owed: Vec<Sound> = []
+    priv quiet: bool = false
+    /// Where the fade is: 1 at the usual volume and 0 at its end, where `level` of the volume is left.
+    priv part: f32 = 1.0
+    priv level: f32 = 0.0
+    priv at_ms: u64 = 0
+}
+
+/// Goes on from what `to_text` wrote, in case the program ended in the middle.
+pub fn Hush.parse(text: str) -> Hush { Hush { owed: std.json.decode<Vec<Sound>>(text) ?? [] } }
+
+/// All volumes that are not as usual now.
+pub fn Hush.to_text(h: Hush) -> str {
+    let all: Vec<Sound> = []
+    for t in h.turned { all.push(Sound { id: t.id.clone(), volume: t.usual }) }
+    for o in h.owed { all.push(Sound { id: o.id.clone(), volume: o.volume }) }
+    std.json.encode(all)
+}
+
+pub fn Hush.active(h: Hush) -> bool { !h.turned.is_empty() }
+pub fn Hush.owes(h: Hush) -> bool { !h.owed.is_empty() }
+pub fn Hush.moving(h: Hush) -> bool { h.active() && h.part != if h.quiet { 0.0 } else { 1.0 } }
+
+/// Finds the sounds again in a new list. Two with the same name are told apart by their order.
+fn Hush.find(mut h: Hush, sounds: [Sound]) -> Vec<bool> {
+    let taken = Vec.filled<bool>(sounds.len(), false)
+    for t in mut h.turned {
+        t.at = .None
+        for i in 0..sounds.len() {
+            if t.at.is_none() && !taken[i] && sounds[i].id == t.id { t.at = .Some(i); taken[i] = true }
+        }
+    }
+    taken
+}
+
+/// Begins to turn down these `sounds`, until `level` of their volume is left.
+pub fn Hush.down(mut h: Hush, sounds: [Sound], level: f32, now_ms: u64) {
+    if !h.active() { h.part = 1.0 }
+    let taken = h.find(sounds)
+    for i in 0..sounds.len() {
+        if taken[i] { continue }
+        let usual = sounds[i].volume
+        let owed: Vec<Sound> = []
+        let found = false
+        for o in h.owed {
+            if !found && o.id == sounds[i].id { found = true; usual = o.volume } else { owed.push(o.clone()) }
+        }
+        h.owed = move owed
+        if usual > SILENT { h.turned.push(Turned { id: sounds[i].id.clone(), usual, at: .Some(i) }) }
+    }
+    for t in mut h.turned { t.set = .None }
+    h.level = level
+    h.quiet = true
+    h.at_ms = now_ms
+}
+
+/// Begins to turn them up again. `sounds` are all there are now, also those that are silent.
+pub fn Hush.up(mut h: Hush, sounds: [Sound], now_ms: u64) {
+    let _ = h.find(sounds)
+    // If somebody changed a volume by hand in the meantime, that counts.
+    let kept: Vec<Turned> = []
+    for t in h.turned {
+        if t.at is .Some(i) { if t.set is .Some(set) { if (sounds[i].volume - set).abs() > 0.04 { continue } } }
+        kept.push(Turned { id: t.id.clone(), usual: t.usual, at: t.at })
+    }
+    h.turned = move kept
+    h.quiet = false
+    h.at_ms = now_ms
+}
+
+/// The volumes to set now.
+pub fn Hush.step(mut h: Hush, now_ms: u64) -> Vec<Turn> {
+    let passed = (now_ms - h.at_ms).to_f32()
+    h.at_ms = now_ms
+    h.part = if h.quiet { std.num.max(h.part - passed / DOWN_MS, 0.0) } else { std.num.min(h.part + passed / UP_MS, 1.0) }
+    let turns: Vec<Turn> = []
+    // The ear hears half the volume as much more than half as loud.
+    let part = h.level + (1.0 - h.level) * h.part * h.part
+    for t in h.turned { if t.at is .Some(i) { turns.push(Turn { at: i, usual: t.usual, part }) } }
+    if !h.quiet && h.part == 1.0 {
+        for t in h.turned { if t.at.is_none() { h.owed.push(Sound { id: t.id.clone(), volume: t.usual }) } }
+        h.turned = []
+    }
+    turns
+}
+
+/// What the volumes are, by their places, after the last step down.
+pub fn Hush.settle(mut h: Hush, volumes: [f32]) {
+    for t in mut h.turned { if t.at is .Some(i) { if i < volumes.len() { t.set = .Some(volumes[i]) } } }
+}
+
+/// The volumes that can be given back now, because their programs are there again.
+pub fn Hush.repay(mut h: Hush, sounds: [Sound]) -> Vec<Turn> {
+    let turns: Vec<Turn> = []
+    let taken = Vec.filled<bool>(sounds.len(), false)
+    let owed: Vec<Sound> = []
+    for o in h.owed {
+        let found = false
+        for i in 0..sounds.len() {
+            if found || taken[i] || sounds[i].id != o.id { continue }
+            found = true
+            taken[i] = true
+            if sounds[i].volume < o.volume { turns.push(Turn { at: i, usual: o.volume, part: 1.0 }) }
+        }
+        if !found { owed.push(o.clone()) }
+    }
+    h.owed = move owed
+    turns
+}

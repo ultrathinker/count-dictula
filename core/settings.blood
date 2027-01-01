@@ -25,6 +25,13 @@ pub enum Overlay { Words, Voice, Off }
 @derive(std.Json, Copy, Eq, Show)
 pub enum Look { Dracula, Plain }
 
+/// What happens to the sound of other programs while listening.
+@derive(std.Json, Copy, Eq, Show)
+pub enum Music { Normal, Quiet, Silent }
+
+/// How much is left of it. A tenth can still be heard in the background.
+pub fn Music.level(music: Music) -> f32 { match music { .Normal => 1.0, .Quiet => 0.1, .Silent => 0.0 } }
+
 const CTRL_ALT_SPACE: u32 = 0x50020
 /// On a Mac Control + Option + Space already changes the keyboard layout.
 const CTRL_SHIFT_SPACE: u32 = 0x30020
@@ -45,6 +52,7 @@ pub struct Settings {
     pub language: str = "en"
     /// Volume of the start and stop sounds, 0 to 100.
     pub volume: u32 = 30
+    pub music: Music = .Quiet
     /// Type the text into the active window.
     pub paste: bool = true
     /// Leave the text on the clipboard.

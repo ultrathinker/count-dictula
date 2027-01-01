@@ -2,7 +2,7 @@
 namespace dictula
 
 pub const SETTINGS_W: f32 = 660.0
-pub const SETTINGS_H: f32 = HEADER + 13.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE + BOTTOM
+pub const SETTINGS_H: f32 = HEADER + 14.0 * ROW + 4.0 * (HEAD + PAD * 2.0) + 3.0 * GAP + EDGE + BOTTOM
 pub const SETTINGS_MIN_H: f32 = 320.0
 pub const OVERLAY_W: f32 = 600.0
 pub const OVERLAY_H: f32 = 152.0
@@ -26,7 +26,7 @@ const PAD: f32 = 10.0
 const GAP: f32 = 9.0
 
 /// How many lines each section has, from the top.
-const SECTIONS: [u64; 4] = [4, 3, 4, 2]
+const SECTIONS: [u64; 4] = [4, 3, 4, 3]
 
 fn section_height(k: Skin, rows: u64) -> f32 { k.head + rows.to_f32() * (k.row + k.between) + k.pad * 2.0 }
 
@@ -34,6 +34,7 @@ const TITLES: [str; 4] = ["WAKE THE COUNT", "EARS", "WRITING", "THE CRYPT"]
 const PLAIN_TITLES: [str; 4] = ["Start listening", "Microphone and languages", "Writing", "Sounds and start"]
 const MOUSE_LABELS: [str; 4] = ["Off", "Back button", "Forward button", "Middle button"]
 const OVERLAY_LABELS: [str; 3] = ["The words", "My voice", "Nothing"]
+const MUSIC_LABELS: [str; 3] = ["Normal", "Very quiet", "Silent"]
 
 const CARD_W: f32 = SETTINGS_W - EDGE * 2.0 - 6.0 - (TUBE_W - 3.0)
 
@@ -109,6 +110,7 @@ fn hold_label(key: dictula.core.HoldKey, mac: bool) -> str {
 }
 
 fn mouse_index(b: dictula.core.MouseButton) -> u64 { match b { .Off => 0, .Back => 1, .Forward => 2, .Middle => 3 } }
+fn music_index(m: dictula.core.Music) -> u64 { match m { .Normal => 0, .Quiet => 1, .Silent => 2 } }
 fn overlay_index(o: dictula.core.Overlay) -> u64 { match o { .Words => 0, .Voice => 1, .Off => 2 } }
 
 /// Room above the page, and how tall the settings window is with it.
@@ -231,6 +233,9 @@ fn sections(s: State, k: Skin, mut v: ui.View<Msg>) {
     section(mut v, s, k, 3) { mut v =>
         line(mut v, k, "volume", "Sounds", if st.volume == 0 { "off" } else { "${st.volume}%" }) { mut v =>
             slider(mut v, k, "volume", "Volume of the sounds", st.volume, 300.0, s.focused) { p => .Volume(p) }
+        }
+        line(mut v, k, "music", "Music while I talk", "") { mut v =>
+            choices(mut v, k, "music", MUSIC_LABELS, music_index(st.music), 300.0) { i => .Music(i) }
         }
         toggle(mut v, k, "autostart", autostart_label(k, s.mac), s.autostart, .Autostart)
     }

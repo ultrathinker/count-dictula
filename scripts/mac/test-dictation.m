@@ -2,7 +2,9 @@
  * the clipboard and the screen for a minute, so it is meant for a Mac that nobody is using.
  * Arguments: the program, the folder for settings and pictures, the recording. */
 #import <AppKit/AppKit.h>
+#import <AudioToolbox/AudioToolbox.h>
 #import <Carbon/Carbon.h>
+#import <CoreAudio/CoreAudio.h>
 
 static NSTextView *g_text;
 static NSTask *g_count;
@@ -173,6 +175,20 @@ static bool shows(bool settings) {
 
 static bool listening(void) { return shows(false); }
 
+/* The volume of the loudspeakers, or -1 if there are none whose volume can be changed. */
+static float loudness(void) {
+    AudioObjectPropertyAddress which = {kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    AudioObjectPropertyAddress volume = {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
+    AudioObjectID device = kAudioObjectUnknown;
+    Float32 value = 0;
+    UInt32 size = sizeof device;
+    Boolean settable = false;
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &which, 0, NULL, &size, &device) != noErr) return -1;
+    if (AudioObjectIsPropertySettable(device, &volume, &settable) != noErr || !settable) return -1;
+    size = sizeof value;
+    return AudioObjectGetPropertyData(device, &volume, 0, NULL, &size, &value) == noErr ? value : -1;
+}
+
 static bool written(void) { return [g_text.string containsString:@"write down every word"]; }
 
 int main(int argc, const char *argv[]) {
@@ -232,6 +248,17 @@ int main(int argc, const char *argv[]) {
         rest(5);
         post(kVK_RightOption, false, 0);
         check(wait_for(15, ^{ return written(); }), @"holding the right Option key listens until it comes up");
+
+        const float loud = loudness();
+        if (loud > 0.02f) {
+            NSTask *music = [NSTask launchedTaskWithLaunchPath:@"/bin/sh" arguments:@[ @"-c", @"for i in 1 2 3 4 5; do /usr/bin/afplay -v 0.01 \"$0\"; done", recording ]];
+            rest(1);
+            press_shortcut();
+            check(wait_for(5, ^{ return (bool)(loudness() < loud * 0.6f); }), @"music becomes quiet");
+            press(kVK_Escape);
+            check(wait_for(5, ^{ return (bool)(fabsf(loudness() - loud) < 0.01f); }), [NSString stringWithFormat:@"and comes back as loud as it was: %.3f", loud]);
+            [music terminate];
+        } else printf("skipped: no loudspeakers with a volume\n");
 
         g_text.string = @"";
         press_shortcut();

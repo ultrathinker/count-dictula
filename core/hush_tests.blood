@@ -1,0 +1,161 @@
+namespace dictula.core
+
+fn sound(id: str, volume: f32) -> Sound { Sound { id: id.clone(), volume } }
+
+/// Does what `turns` say.
+fn apply(mut sounds: [Sound], turns: [Turn]) { for t in turns { sounds[t.at].volume = t.usual * t.part } }
+
+/// Lets time pass until nothing moves any more, and returns how much did.
+fn settle(mut h: Hush, mut sounds: [Sound], from: u64) -> u64 {
+    let now = from
+    while h.moving() && now < from + 10_000 {
+        now += 15
+        apply(mut sounds, h.step(now))
+    }
+    let volumes: Vec<f32> = []
+    for s in sounds { volumes.push(s.volume) }
+    h.settle(volumes)
+    now - from
+}
+
+test "music fades out and comes back as loud as it was" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.8), sound("browser", 0.3)]
+    h.down(sounds, 0.0, 1000)
+    assert h.moving()
+    let before: f32 = 1.0
+    for i in 1..10u64 {
+        apply(mut sounds, h.step(1000 + i * 100))
+        assert sounds[0].volume < before && sounds[0].volume > 0.0
+        before = sounds[0].volume
+    }
+    let _ = settle(mut h, mut sounds, 1900)
+    assert sounds[0].volume == 0.0 && sounds[1].volume == 0.0 && h.active()
+    h.up(sounds, 9000)
+    let took = settle(mut h, mut sounds, 9000)
+    assert took >= 1900 && took <= 2100
+    assert sounds == [sound("player", 0.8), sound("browser", 0.3)] && !h.active() && !h.owes()
+}
+
+test "a tenth of the music can stay in the background" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.8)]
+    h.down(sounds, Music.Quiet.level(), 0)
+    let _ = settle(mut h, mut sounds, 0)
+    assert (sounds[0].volume - 0.08).abs() < 0.0001 && h.active() && !h.moving()
+    h.up(sounds, 5000)
+    assert h.moving()
+    apply(mut sounds, h.step(5100))
+    assert sounds[0].volume > 0.08 && sounds[0].volume < 0.1
+    let _ = settle(mut h, mut sounds, 5100)
+    assert sounds[0].volume == 0.8 && !h.active()
+}
+
+test "nothing happens if nothing plays" {
+    let h = Hush {}
+    h.down([], 0.0, 0)
+    assert !h.moving() && !h.active()
+    h.down([sound("muted", 0.0)], 0.0, 0)
+    assert !h.moving() && !h.active()
+}
+
+test "a second dictation while the music comes back does not lose its volume" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.6)]
+    h.down(sounds, 0.0, 0)
+    let _ = settle(mut h, mut sounds, 0)
+    h.up(sounds, 5000)
+    apply(mut sounds, h.step(5800))
+    assert sounds[0].volume > 0.0 && sounds[0].volume < 0.6
+    h.down(sounds, 0.0, 5800)
+    let _ = settle(mut h, mut sounds, 5800)
+    assert sounds[0].volume == 0.0
+    h.up(sounds, 9000)
+    let _ = settle(mut h, mut sounds, 9000)
+    assert sounds[0].volume == 0.6
+}
+
+test "a dictation too short for the fade ends well too" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.6)]
+    h.down(sounds, 0.0, 0)
+    apply(mut sounds, h.step(300))
+    h.up(sounds, 300)
+    let _ = settle(mut h, mut sounds, 300)
+    assert sounds[0].volume == 0.6 && !h.active()
+}
+
+test "what the user turned off by hand stays so" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.8)]
+    h.down(sounds, 0.1, 0)
+    let _ = settle(mut h, mut sounds, 0)
+    sounds[0].volume = 0.0
+    h.up(sounds, 5000)
+    let _ = settle(mut h, mut sounds, 5000)
+    assert sounds[0].volume == 0.0 && !h.active()
+}
+
+test "what the user turned up by hand stays so" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.6), sound("browser", 0.5)]
+    h.down(sounds, 0.0, 0)
+    let _ = settle(mut h, mut sounds, 0)
+    sounds[0].volume = 0.2
+    h.up(sounds, 5000)
+    let _ = settle(mut h, mut sounds, 5000)
+    assert sounds[0].volume == 0.2 && sounds[1].volume == 0.5
+}
+
+test "after that the next dictation fades as usual" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.6)]
+    h.down(sounds, 0.0, 0)
+    let _ = settle(mut h, mut sounds, 0)
+    sounds[0].volume = 0.4
+    h.up(sounds, 5000)
+    assert !h.active() && !h.moving() && h.to_text() == "[]"
+    h.down(sounds, 0.0, 9000)
+    apply(mut sounds, h.step(9100))
+    assert sounds[0].volume > 0.3 && sounds[0].volume < 0.4
+}
+
+test "a player that was closed gets its volume when it is opened again" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.6), sound("browser", 0.5)]
+    h.down(sounds, 0.0, 0)
+    let _ = settle(mut h, mut sounds, 0)
+    let left = [sound("browser", 0.0)]
+    h.up(left, 5000)
+    let _ = settle(mut h, mut left, 5000)
+    assert left[0].volume == 0.5 && !h.active() && h.owes()
+    assert h.repay(left).is_empty() && h.owes()
+    // Windows remembers that it was silent.
+    assert h.repay([sound("browser", 0.5), sound("player", 0.0)]) == [Turn { at: 1, usual: 0.6, part: 1.0 }]
+    assert !h.owes()
+}
+
+test "the usual volume survives the end of the program" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.6)]
+    h.down(sounds, 0.0, 0)
+    let text = h.to_text()
+    let next = Hush.parse(text)
+    assert next.owes() && next.to_text() == text
+    // It is known even if the next dictation comes before it was given back.
+    sounds[0].volume = 0.0
+    next.down(sounds, 0.0, 0)
+    assert next.to_text() == text && !next.owes()
+    assert next.active()
+    assert !Hush.parse("").owes() && !Hush.parse("{ not json").owes() && Hush {}.to_text() == "[]"
+}
+
+test "two windows of one player keep their own volumes" {
+    let h = Hush {}
+    let sounds = [sound("player", 0.6), sound("player", 0.2)]
+    h.down(sounds, 0.0, 0)
+    let _ = settle(mut h, mut sounds, 0)
+    h.up(sounds, 5000)
+    let _ = settle(mut h, mut sounds, 5000)
+    assert sounds[0].volume == 0.6 && sounds[1].volume == 0.2
+}

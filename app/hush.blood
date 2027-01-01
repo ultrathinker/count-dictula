@@ -1,0 +1,67 @@
+/// Keeps other programs quiet while the Count listens. Runs on a thread of its own, because the listening
+/// one waits for the recognizer and a fade must not.
+namespace dictula
+
+/// How often the volume changes during a fade, and how often to look for a player that was closed while it
+/// was silent.
+const FADE_NS: u64 = 15_000_000
+const LOOK_NS: u64 = 5_000_000_000
+const LONG_NS: u64 = 3_600_000_000_000
+
+/// Everything that makes sound now or, with `all`, could.
+fn sounds(all: bool) -> Vec<dictula.core.Sound> needs { Host } {
+    let out: Vec<dictula.core.Sound> = []
+    let buf: [u8; 2048] = [0; 2048]
+    for i in 0..Host.sounds_find(if all { 1 } else { 0 }) {
+        let len = Host.sound_id(i, mut buf)
+        out.push(dictula.core.Sound { id: text_of(buf, len), volume: Host.sound_volume(i) })
+    }
+    out
+}
+
+fn turn(turns: [dictula.core.Turn]) needs { Host } { for t in turns { Host.sound_turn(t.at.to_u32(), t.usual, t.part) } }
+
+/// `wishes` says how much of the volume shall be left, and 1 when it may be as usual again. What is quiet is
+/// written to `file` first, so that it gets its volume back even if the program does not end as it should.
+pub fn keep_quiet(wishes: std.sync.Channel<f32>, file: str) needs { Host, std.sys.Fs } {
+    let hush = dictula.core.Hush.parse(std.sys.Fs.read_text(file) ?? "")
+    let noted = hush.to_text()
+    let ended = false
+    if hush.owes() { turn(hush.repay(sounds(true))); noted = note(file, noted, hush) }
+    while !ended {
+        match wishes.recv_timeout(if hush.moving() { FADE_NS } else if hush.owes() { LOOK_NS } else { LONG_NS }) {
+            .Ok(level) => {
+                if level < 1.0 { hush.down(sounds(false), level, now_ms()) }
+                else if hush.active() { hush.up(sounds(true), now_ms()) }
+            }
+            .Err(.Timeout) => if !hush.active() && hush.owes() { turn(hush.repay(sounds(true))) }
+            .Err(.Closed) => {
+                ended = true
+                // No time for a fade.
+                if hush.active() { hush.up(sounds(true), 0); turn(hush.step(1_000_000)) }
+            }
+        }
+        // Before anything becomes quieter, and after it is back.
+        if hush.active() { noted = note(file, noted, hush) }
+        if hush.moving() {
+            turn(hush.step(now_ms()))
+            if hush.active() && !hush.moving() { hush.settle(volumes()) }
+        }
+        if !hush.active() {
+            noted = note(file, noted, hush)
+            Host.sounds_forget()
+        }
+    }
+}
+
+fn volumes() -> Vec<f32> needs { Host } {
+    let out: Vec<f32> = []
+    for i in 0..Host.sounds_count() { out.push(Host.sound_volume(i)) }
+    out
+}
+
+fn note(file: str, noted: str, hush: dictula.core.Hush) -> str needs { std.sys.Fs } {
+    let text = hush.to_text()
+    if text != noted { std.sys.Fs.write_atomic(file, text) catch { std.sys.IoError { .. } => {} } }
+    text
+}

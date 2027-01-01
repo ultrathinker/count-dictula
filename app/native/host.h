@@ -99,6 +99,19 @@ void dictula_mic_pretend(const float *samples, size_t count);
 /* Plays 16-bit mono samples in the background. */
 void dictula_play(const int16_t *samples, size_t count, uint32_t rate);
 
+/* Other programs that make sound now, such as a music player, but not one that also listens to a microphone:
+ * that is a call. With all also those that are silent at the moment. On macOS it is the loudspeakers, for
+ * there a program has no volume of its own. The list stays until the next call or dictula_sounds_forget, and
+ * only one thread may use it. */
+uint32_t dictula_sounds_find(int32_t all);
+uint32_t dictula_sounds_count(void);
+size_t dictula_sound_id(uint32_t index, uint8_t *out, size_t cap);
+/* 0 to 1, as the system's own slider shows it. */
+float dictula_sound_volume(uint32_t index);
+/* Leaves so much of the loudness that it has at its usual volume: 0.1 is a tenth, which is 20 decibels less. */
+void dictula_sound_turn(uint32_t index, float usual, float part);
+void dictula_sounds_forget(void);
+
 /* Puts text on the clipboard and, if paste is set, sends Ctrl+V, or Command+V on
  * macOS. Unless keep is set, what was on the clipboard before comes back afterwards. 0 on success, 3 if the
  * text is on the clipboard but could not be typed. */

@@ -44,7 +44,7 @@ const ARRIVE_MS: u64 = 300
 
 /// Recognizes the rest of the recording and writes the text where the user is typing. Returns when
 /// that was, 0 if nothing was said, or nothing if there are words that were not typed.
-fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) -> Option<u64> needs { Host, Speech } {
+fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, wishes: std.sync.Sink<f32>, board: std.sync.Shared<std.sync.Mutex<Board>>, settings: dictula.core.Settings, mut pcm: Vec<f32>) -> Option<u64> needs { Host, Speech } {
     let written: Option<u64> = .Some(0)
     // From here on the overlay stays only if there are words to finish.
     set_phase(board, .Writing)
@@ -61,6 +61,7 @@ fn finish(mut r: Recording, mut ears: Ears, how: dictula.core.Action, board: std
         take(mut r, ears, settings, board, pcm.view_of()[0..n.to_u64()])
     }
     Host.mic_close()
+    hush(wishes, 1.0)
     let text = r.finish(mut ears, settings)
     if text.trim().is_empty() {
         Host.play(dictula.core.Cue.Nothing.samples(settings.volume), dictula.core.RATE)
@@ -86,8 +87,11 @@ fn press_enter(written: u64) needs { Host } {
     Host.press_enter(if since < ARRIVE_MS { (ARRIVE_MS - since).to_u32() } else { 0 })
 }
 
+/// Asks for so much of the volume of other programs.
+fn hush(wishes: std.sync.Sink<f32>, level: f32) { let _ = wishes.try_send(level) }
+
 /// Runs until the windows ask to quit.
-pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) needs { Host, Speech, std.sys.Fs } {
+pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, wishes: std.sync.Sink<f32>, folders: Folders) needs { Host, Speech, std.sys.Fs } {
     let ears = Ears.new()
     // The languages that `ears` were prepared for.
     let prepared = ""
@@ -148,13 +152,14 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) n
                 recording = Recording.start(ears, settings)
                 board.with_mutex { mut b => b.text = "" }
                 Host.play(dictula.core.Cue.Start.samples(settings.volume), dictula.core.RATE)
+                if settings.music != .Normal { hush(wishes, settings.music.level()) }
                 Host.cancel_key(1)
                 set_phase(board, .Listening)
             }
             .Enter => {}
             .Finish | .Write | .Send => {
                 Host.cancel_key(0)
-                let sent = finish(mut recording, mut ears, action, board, settings, mut pcm)
+                let sent = finish(mut recording, mut ears, action, wishes, board, settings, mut pcm)
                 written = sent ?? 0
                 // Not if words are missing: half a message would go out.
                 if action == .Send && sent.is_some() { press_enter(written) }
@@ -162,6 +167,7 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) n
             .Drop => {
                 Host.cancel_key(0)
                 Host.mic_close()
+                hush(wishes, 1.0)
                 recording.close()
                 set_phase(board, .Ready)
             }
@@ -172,7 +178,7 @@ pub fn listen(board: std.sync.Shared<std.sync.Mutex<Board>>, folders: Folders) n
                 trigger = .Idle
                 Host.cancel_key(0)
                 notify(board, "The microphone was disconnected")
-                written = finish(mut recording, mut ears, .Finish, board, settings, mut pcm) ?? 0
+                written = finish(mut recording, mut ears, .Finish, wishes, board, settings, mut pcm) ?? 0
             } else {
                 take(mut recording, ears, settings, board, pcm.view_of()[0..n.to_u64()])
             }

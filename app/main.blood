@@ -27,6 +27,7 @@ pub enum Msg {
     Overlay { index: u64 }
     Words { text: str }
     Volume { percent: u32 }
+    Music { index: u64 }
     Autostart
     /// Ask the system for a permission that is missing.
     Allow
@@ -173,6 +174,7 @@ fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Page => s.page = true
         .Paste => s.settings.paste = !s.settings.paste
         .Keep => s.settings.keep = !s.settings.keep
+        .Music { index } => s.settings.music = [dictula.core.Music.Normal, .Quiet, .Silent][index]
         .Overlay { index } => s.settings.overlay = [dictula.core.Overlay.Words, .Voice, .Off][index]
         .Words { text } => s.settings.words = move text
         .Volume { percent } => s.settings.volume = percent
@@ -570,15 +572,22 @@ pub fn main() -> u8 {
         }
         let board = std.sync.Shared.new_mutex(Board { settings: state.settings.clone() })
         scope {
+            let wishes = std.sync.Channel.unbounded<f32>()
+            let quiet = fork { keep_quiet(wishes, "${folder_of(file)}quiet.json") }
             let task = fork {
                 let shared = board.share()
-                listen(shared, folders)
+                let sink = wishes.sink()
+                listen(shared, sink, folders)
+                sink.release()
                 shared.release_mutex()
             }
             windows(board, move state, file, folders, saved.is_empty())
             board.with_mutex { mut b => b.quit = true }
             Host.event_wake()
             task.join_ok()
+            wishes.close()
+            quiet.join_ok()
+            wishes.release()
         }
         board.release_mutex()
         Host.stop()
